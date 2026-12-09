@@ -2,33 +2,25 @@
 
 An MCP server for AI-powered data analysis.
 
-Lemma exposes deterministic data science methods as MCP tools. Agents provide data and parameters; Lemma performs the calculation and returns structured results.
+Lemma provides data science methods as MCP tools. Agents pass data and parameters to each tool and receive structured results.
 
-## First tool
+## Tools
 
-`fft_lowpass` removes Fourier components strictly above a specified cutoff from an equally spaced real-valued signal.
-
-| Argument | Meaning |
+| Tool | Description |
 | --- | --- |
-| `samples` | 2–4096 finite numeric values in time order |
-| `sample_rate_hz` | Positive sampling rate |
-| `cutoff_hz` | Cutoff between 0 and half the sampling rate |
+| [`fft_lowpass`](docs/tools/fft_lowpass.md) | Filter high-frequency components from a time series. |
 
-The result includes `filtered_samples`, `sample_count`, `sample_rate_hz`, `cutoff_hz`, and `method`.
+## Getting started
 
-## Run locally
-
-With Python 3.10+ and uv:
+Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 git clone https://github.com/fidetolabs/lemma.git
 cd lemma
-uv sync --extra dev
-uv run pytest
-uv run lemma
+uv sync
 ```
 
-For an MCP client, configure stdio:
+Configure an MCP client to launch Lemma over stdio:
 
 ```json
 {
@@ -41,19 +33,10 @@ For an MCP client, configure stdio:
 }
 ```
 
-## Example
+## Examples
 
-A synthetic 3 Hz waveform plus 27 Hz interference, sampled at 128 Hz.
-Pass the 256 samples to `fft_lowpass` with a cutoff of 8 Hz.
-The returned signal recovers the 3 Hz component in this exact synthetic case.
+See [examples/](examples/) for runnable examples.
 
-```python
-import numpy as np
-from lemma.signal import fft_lowpass
+## License
 
-t = np.arange(256) / 128
-x = np.sin(2*np.pi*3*t) + .35*np.sin(2*np.pi*27*t)
-y = fft_lowpass(x.tolist(), 128, 8)["filtered_samples"]
-```
-
-High-frequency information is not inherently noise. This is an offline batch filter with periodic boundary assumptions; sharp cutoffs can introduce ringing and should not be used as a causal forecasting feature without appropriate redesign.
+[MIT](LICENSE).

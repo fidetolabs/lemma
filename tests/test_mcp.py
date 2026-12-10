@@ -14,7 +14,7 @@ def test_stdio():
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 tools = await session.list_tools()
-                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter"}
+                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf"}
                 result = await session.call_tool("fft_lowpass", {
                     "samples": [1, 2, 3, 6], "sample_rate_hz": 8, "cutoff_hz": 0,
                 })
@@ -30,4 +30,18 @@ def test_stdio():
                 payload = result.structuredContent
                 assert payload["filtered_means"] == pytest.approx([1.0, 1.0, 4/3])
                 assert payload["filtered_variances"] == pytest.approx([.5, .5, 1/3])
+                result = await session.call_tool("mmd_rbf", {
+                    "reference": [-1., 1.], "current": [-3., 3.], "bandwidth": 1.,
+                })
+                assert not result.isError
+                payload = result.structuredContent
+                assert payload["mmd_squared"] == pytest.approx(.9319969033687809)
+                assert payload["estimator"] == "biased"
+                assert payload["reference_count"] == payload["current_count"] == 2
+                result = await session.call_tool("mmd_rbf", {
+                    "reference": [[-1., 0.], [1., 0.]],
+                    "current": [[-1., 0.], [1., 0.]], "bandwidth": 1.,
+                })
+                assert not result.isError
+                assert result.structuredContent["mmd_squared"] == pytest.approx(0.)
     asyncio.run(check())

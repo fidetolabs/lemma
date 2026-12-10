@@ -2,6 +2,7 @@
 from typing import Annotated
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
+from .discrepancy import mmd_rbf as compute_mmd
 from .kalman import kalman_filter as filter_state
 from .signal import fft_lowpass as filter_signal
 
@@ -71,6 +72,41 @@ def kalman_filter(
         observations, process_variance, measurement_variance,
         initial_mean, initial_variance, transition, observation_model,
     ))
+
+
+
+class MMDResult(BaseModel):
+    mmd_squared: float
+    reference_count: int
+    current_count: int
+    feature_count: int
+    bandwidth: float
+    estimator: str
+    method: str
+
+
+Sample = Annotated[
+    list[float] | list[Annotated[list[float], Field(min_length=1, max_length=64)]],
+    Field(min_length=1, max_length=1024),
+]
+
+
+@mcp.tool()
+def mmd_rbf(
+    reference: Sample,
+    current: Sample,
+    bandwidth: Annotated[float, Field(gt=0)],
+) -> MMDResult:
+    """Compare two empirical distributions with squared maximum mean discrepancy.
+
+    Each input is a list of scalar samples or a rectangular list of feature
+    vectors. Inputs must be finite, nonempty and have equal feature dimension.
+    Bandwidth is the positive RBF sigma in k(x,y)=exp(-||x-y||²/(2*sigma²)).
+    Uses the biased (diagonal-including) estimator and returns MMD squared,
+    sample counts, feature count and bandwidth. This score depends on scale,
+    bandwidth and sample size; it is not a p-value or calibrated drift verdict.
+    """
+    return MMDResult(**compute_mmd(reference, current, bandwidth))
 
 
 def main() -> None:

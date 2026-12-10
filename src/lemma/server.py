@@ -2,6 +2,7 @@
 from typing import Annotated
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
+from .kalman import kalman_filter as filter_state
 from .signal import fft_lowpass as filter_signal
 
 mcp = FastMCP("Lemma")
@@ -32,6 +33,44 @@ def fft_lowpass(
     real-time forecasting without additional design.
     """
     return FilterResult(**filter_signal(samples, sample_rate_hz, cutoff_hz))
+
+
+
+class KalmanResult(BaseModel):
+    predicted_means: list[float]
+    predicted_variances: list[float]
+    filtered_means: list[float]
+    filtered_variances: list[float]
+    kalman_gains: list[float]
+    method: str
+
+
+@mcp.tool()
+def kalman_filter(
+    observations: Annotated[list[float | None], Field(min_length=1, max_length=4096)],
+    process_variance: Annotated[float, Field(ge=0)],
+    measurement_variance: Annotated[float, Field(gt=0)],
+    initial_mean: float,
+    initial_variance: Annotated[float, Field(ge=0)],
+    transition: float = 1.0,
+    observation_model: float = 1.0,
+) -> KalmanResult:
+    """Estimate a scalar hidden state from noisy chronological observations.
+
+    The linear Gaussian model is x_t = transition*x_previous + process noise;
+    z_t = observation_model*x_t + measurement noise. Supply independent,
+    zero-mean noise variances Q and R and the prior state mean and variance
+    before the first prediction. Null observations perform prediction only.
+    Returns predicted and filtered state means, variances and Kalman gains
+    at each step. The defaults describe a random walk observed directly.
+    Parameters must be finite. Variances are squared units, not standard
+    deviations. This filters only using data through the current observation;
+    accuracy and uncertainty depend on the validity of the supplied model.
+    """
+    return KalmanResult(**filter_state(
+        observations, process_variance, measurement_variance,
+        initial_mean, initial_variance, transition, observation_model,
+    ))
 
 
 def main() -> None:

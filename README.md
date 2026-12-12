@@ -11,6 +11,7 @@ Lemma provides data science methods as MCP tools. Agents pass data and parameter
 | [`fft_lowpass`](docs/tools/fft_lowpass.md) | Filter high-frequency components from a time series. |
 | [`kalman_filter`](docs/tools/kalman_filter.md) | Estimate a scalar hidden state from noisy observations. |
 | [`mmd_rbf`](docs/tools/mmd_rbf.md) | Compare empirical distributions using an RBF kernel. |
+| [`pca_project`](docs/tools/pca_project.md) | Find principal axes and project observations. |
 
 ## Getting started
 

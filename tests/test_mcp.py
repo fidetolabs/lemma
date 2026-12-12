@@ -14,7 +14,7 @@ def test_stdio():
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 tools = await session.list_tools()
-                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf"}
+                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project"}
                 result = await session.call_tool("fft_lowpass", {
                     "samples": [1, 2, 3, 6], "sample_rate_hz": 8, "cutoff_hz": 0,
                 })
@@ -44,4 +44,17 @@ def test_stdio():
                 })
                 assert not result.isError
                 assert result.structuredContent["mmd_squared"] == pytest.approx(0.)
+                result = await session.call_tool("pca_project", {
+                    "samples": [[1., 1.], [2., 2.], [3., 3.]],
+                    "n_components": 1, "standardize": False,
+                })
+                assert not result.isError
+                payload = result.structuredContent
+                assert payload["explained_variance_ratio"] == pytest.approx([1.])
+                assert payload["scores"][0] == pytest.approx([-2**.5])
+                assert payload["means"] == [2., 2.]
+                invalid = await session.call_tool("pca_project", {
+                    "samples": [[1., 1.], [2., 2.]], "n_components": 2,
+                })
+                assert invalid.isError
     asyncio.run(check())

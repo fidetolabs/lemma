@@ -2,6 +2,7 @@
 from typing import Annotated
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
+from .decomposition import pca_project as project_pca
 from .discrepancy import mmd_rbf as compute_mmd
 from .kalman import kalman_filter as filter_state
 from .signal import fft_lowpass as filter_signal
@@ -107,6 +108,47 @@ def mmd_rbf(
     bandwidth and sample size; it is not a p-value or calibrated drift verdict.
     """
     return MMDResult(**compute_mmd(reference, current, bandwidth))
+
+
+
+class PCAResult(BaseModel):
+    scores: list[list[float]]
+    components: list[list[float]]
+    explained_variance: list[float]
+    explained_variance_ratio: list[float]
+    means: list[float]
+    scales: list[float]
+    sample_count: int
+    feature_count: int
+    standardized: bool
+    method: str
+
+
+FeatureMatrix = Annotated[
+    list[Annotated[list[float], Field(min_length=1, max_length=64)]],
+    Field(min_length=2, max_length=1024),
+]
+
+
+@mcp.tool()
+def pca_project(
+    samples: FeatureMatrix,
+    n_components: Annotated[int, Field(ge=1, le=64, strict=True)],
+    standardize: bool = False,
+) -> PCAResult:
+    """Fit linear principal components and return projected sample scores.
+
+    Samples are rows; the same finite numeric features appear in each row.
+    Always centers features and optionally divides by sample standard
+    deviations. Constant columns become zero and use scale 1. The input
+    must have nonzero total variance. n_components must be at most
+    min(number of samples - 1, number of features).
+    Returns scores, component rows, explained variance and ratios over
+    all components, plus feature means and scales. Largest-magnitude
+    loading per component is made nonnegative; tied eigenspaces are
+    not uniquely oriented. Components describe variation, not causality.
+    """
+    return PCAResult(**project_pca(samples, n_components, standardize))
 
 
 def main() -> None:

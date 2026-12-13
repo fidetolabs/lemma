@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field
 from .decomposition import pca_project as project_pca
 from .discrepancy import mmd_rbf as compute_mmd
 from .kalman import kalman_filter as filter_state
+from .regression import MAX_SAMPLES as MAX_REGRESSION_SAMPLES
+from .regression import theil_sen_fit as fit_theil_sen
 from .signal import fft_lowpass as filter_signal
 
 mcp = FastMCP("Lemma")
@@ -149,6 +151,35 @@ def pca_project(
     not uniquely oriented. Components describe variation, not causality.
     """
     return PCAResult(**project_pca(samples, n_components, standardize))
+
+
+class TheilSenResult(BaseModel):
+    slope: float
+    intercept: float
+    sample_count: int
+    pair_count: int
+    intercept_method: str
+    method: str
+
+
+RegressionVector = Annotated[
+    list[Annotated[float, Field(strict=True, allow_inf_nan=False)]],
+    Field(min_length=2, max_length=MAX_REGRESSION_SAMPLES),
+]
+
+
+@mcp.tool()
+def theil_sen_fit(x: RegressionVector, y: RegressionVector) -> TheilSenResult:
+    """Fit a robust straight line y = slope*x + intercept with one predictor.
+
+    Supply paired finite observations, with equal lengths and at least two
+    distinct x values. Skips pairs with equal x. The slope is the median
+    of the remaining pairwise slopes; the intercept is median(y - slope*x).
+    Returns the estimate and observation/pair counts. This fit can be less
+    sensitive to unusual points than least squares; it does not label them
+    as errors or establish a causal relationship.
+    """
+    return TheilSenResult(**fit_theil_sen(x, y))
 
 
 def main() -> None:

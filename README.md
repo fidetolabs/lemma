@@ -12,6 +12,7 @@ Lemma provides data science methods as MCP tools. Agents pass data and parameter
 | [`kalman_filter`](docs/tools/kalman_filter.md) | Estimate a scalar hidden state from noisy observations. |
 | [`mmd_rbf`](docs/tools/mmd_rbf.md) | Compare empirical distributions using an RBF kernel. |
 | [`pca_project`](docs/tools/pca_project.md) | Find principal axes and project observations. |
+| [`theil_sen_fit`](docs/tools/theil_sen_fit.md) | Fit a robust straight line to paired observations. |
 
 ## Getting started
 

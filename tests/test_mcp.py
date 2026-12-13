@@ -14,7 +14,7 @@ def test_stdio():
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 tools = await session.list_tools()
-                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project"}
+                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project", "theil_sen_fit"}
                 result = await session.call_tool("fft_lowpass", {
                     "samples": [1, 2, 3, 6], "sample_rate_hz": 8, "cutoff_hz": 0,
                 })
@@ -57,4 +57,21 @@ def test_stdio():
                     "samples": [[1., 1.], [2., 2.]], "n_components": 2,
                 })
                 assert invalid.isError
+                result = await session.call_tool("theil_sen_fit", {
+                    "x": [0, 1, 2, 3], "y": [1, 3, 5, 7],
+                })
+                assert not result.isError
+                payload = result.structuredContent
+                assert payload["slope"] == pytest.approx(2.)
+                assert payload["intercept"] == pytest.approx(1.)
+                assert payload["pair_count"] == 6
+                assert payload["sample_count"] == 4
+                assert payload["intercept_method"] == "median_residual"
+                for invalid in (
+                    {"x": [1, 1], "y": [1, 2]},
+                    {"x": [0, 1], "y": [1, 2, 3]},
+                    {"x": [False, 1], "y": [1, 2]},
+                ):
+                    result = await session.call_tool("theil_sen_fit", invalid)
+                    assert result.isError
     asyncio.run(check())

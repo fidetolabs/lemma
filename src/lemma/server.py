@@ -2,6 +2,8 @@
 from typing import Annotated
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
+from .change_points import MAX_SAMPLES as MAX_CHANGE_POINT_SAMPLES
+from .change_points import detect_mean_shifts as partition_mean_shifts
 from .decomposition import pca_project as project_pca
 from .discrepancy import mmd_rbf as compute_mmd
 from .kalman import kalman_filter as filter_state
@@ -180,6 +182,44 @@ def theil_sen_fit(x: RegressionVector, y: RegressionVector) -> TheilSenResult:
     as errors or establish a causal relationship.
     """
     return TheilSenResult(**fit_theil_sen(x, y))
+
+
+class MeanShiftSegment(BaseModel):
+    start: int
+    end: int
+    mean: float
+
+
+class MeanShiftResult(BaseModel):
+    breakpoints: list[int]
+    segments: list[MeanShiftSegment]
+    sample_count: int
+    penalty: float
+    min_segment_length: int
+    within_segment_sse: float
+    objective: float
+    method: str
+
+
+@mcp.tool()
+def detect_mean_shifts(
+    values: Annotated[
+        list[Annotated[float, Field(strict=True, allow_inf_nan=False)]],
+        Field(min_length=1, max_length=MAX_CHANGE_POINT_SAMPLES),
+    ],
+    penalty: Annotated[float, Field(ge=0, strict=True, allow_inf_nan=False)],
+    min_segment_length: Annotated[int, Field(ge=1, strict=True)],
+) -> MeanShiftResult:
+    """Find changes in the mean level of an ordered, equally weighted series.
+
+    Uses exact optimal partitioning: the sum of within-segment squared errors
+    plus the given penalty for each breakpoint. Penalty is in squared input
+    units; larger values discourage breaks. Every segment contains at least
+    min_segment_length observations. Breakpoints and segment starts are zero
+    based; ends are exclusive. Breakpoints are estimates from the supplied data,
+    not a test of significance or a forecast. At most 1,024 finite values.
+    """
+    return MeanShiftResult(**partition_mean_shifts(values, penalty, min_segment_length))
 
 
 def main() -> None:

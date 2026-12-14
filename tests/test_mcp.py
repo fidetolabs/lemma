@@ -14,7 +14,7 @@ def test_stdio():
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 tools = await session.list_tools()
-                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project", "theil_sen_fit"}
+                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project", "theil_sen_fit", "detect_mean_shifts"}
                 result = await session.call_tool("fft_lowpass", {
                     "samples": [1, 2, 3, 6], "sample_rate_hz": 8, "cutoff_hz": 0,
                 })
@@ -73,5 +73,19 @@ def test_stdio():
                     {"x": [False, 1], "y": [1, 2]},
                 ):
                     result = await session.call_tool("theil_sen_fit", invalid)
+                    assert result.isError
+                result = await session.call_tool("detect_mean_shifts", {
+                    "values": [.7, .8, .9, .8, .7, 3.4, 3.2, 3.1, 3.6, 3.7],
+                    "penalty": 4, "min_segment_length": 5,
+                })
+                assert not result.isError
+                assert result.structuredContent["breakpoints"] == [5]
+                assert [s["end"] for s in result.structuredContent["segments"]] == [5, 10]
+                for invalid in (
+                    {"values": [1, 2], "penalty": -1, "min_segment_length": 1},
+                    {"values": [1, 2], "penalty": 1, "min_segment_length": 3},
+                    {"values": [True, 2], "penalty": 1, "min_segment_length": 1},
+                ):
+                    result = await session.call_tool("detect_mean_shifts", invalid)
                     assert result.isError
     asyncio.run(check())

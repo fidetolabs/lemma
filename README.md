@@ -14,6 +14,7 @@ Lemma provides data science methods as MCP tools. Agents pass data and parameter
 | [`pca_project`](docs/tools/pca_project.md) | Find principal axes and project observations. |
 | [`theil_sen_fit`](docs/tools/theil_sen_fit.md) | Fit a robust straight line to paired observations. |
 | [`detect_mean_shifts`](docs/tools/detect_mean_shifts.md) | Find changes in the mean level of an ordered series. |
+| [`aggregate_variance`](docs/tools/aggregate_variance.md) | Compute the variance of a sum from its autocovariances. |
 
 ## Getting started
 

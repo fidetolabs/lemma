@@ -2,6 +2,8 @@
 from typing import Annotated
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
+from .autocovariance import MAX_HORIZON
+from .autocovariance import aggregate_variance as compute_aggregate_variance
 from .change_points import MAX_SAMPLES as MAX_CHANGE_POINT_SAMPLES
 from .change_points import detect_mean_shifts as partition_mean_shifts
 from .decomposition import pca_project as project_pca
@@ -220,6 +222,39 @@ def detect_mean_shifts(
     not a test of significance or a forecast. At most 1,024 finite values.
     """
     return MeanShiftResult(**partition_mean_shifts(values, penalty, min_segment_length))
+
+
+class LagContribution(BaseModel):
+    lag: int
+    weight: int
+    autocovariance: float
+    contribution: float
+
+
+class AggregateVarianceResult(BaseModel):
+    variance: float
+    horizon: int
+    lag_contributions: list[LagContribution]
+    method: str
+
+
+@mcp.tool()
+def aggregate_variance(
+    autocovariances: Annotated[
+        list[Annotated[float, Field(strict=True, allow_inf_nan=False)]],
+        Field(min_length=1, max_length=MAX_HORIZON),
+    ],
+    horizon: Annotated[int, Field(ge=1, le=MAX_HORIZON, strict=True)],
+) -> AggregateVarianceResult:
+    """Compute the variance of a sum of horizon equally spaced observations.
+
+    Supply the autocovariance model in lag order, from lag 0 (variance)
+    through lag horizon - 1, with no missing lags. Validates the implied
+    covariance matrix. Returns the total and each signed contribution
+    in squared input units. Requires a covariance-stationary model; does
+    not infer the model or estimate uncertainty in its parameters.
+    """
+    return AggregateVarianceResult(**compute_aggregate_variance(autocovariances, horizon))
 
 
 def main() -> None:

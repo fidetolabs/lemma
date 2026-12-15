@@ -14,7 +14,7 @@ def test_stdio():
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 tools = await session.list_tools()
-                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project", "theil_sen_fit", "detect_mean_shifts"}
+                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project", "theil_sen_fit", "detect_mean_shifts", "aggregate_variance"}
                 result = await session.call_tool("fft_lowpass", {
                     "samples": [1, 2, 3, 6], "sample_rate_hz": 8, "cutoff_hz": 0,
                 })
@@ -88,4 +88,14 @@ def test_stdio():
                 ):
                     result = await session.call_tool("detect_mean_shifts", invalid)
                     assert result.isError
+                result = await session.call_tool("aggregate_variance", {
+                    "autocovariances": [1, .4, .16], "horizon": 3,
+                })
+                assert not result.isError
+                payload = result.structuredContent
+                assert payload["variance"] == pytest.approx(4.92)
+                assert [row["weight"] for row in payload["lag_contributions"]] == [3, 4, 2]
+                assert (await session.call_tool("aggregate_variance", {
+                    "autocovariances": [1, True], "horizon": 2,
+                })).isError
     asyncio.run(check())

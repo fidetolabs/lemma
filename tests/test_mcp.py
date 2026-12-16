@@ -14,7 +14,7 @@ def test_stdio():
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 tools = await session.list_tools()
-                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project", "theil_sen_fit", "detect_mean_shifts", "aggregate_variance"}
+                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project", "theil_sen_fit", "detect_mean_shifts", "aggregate_variance", "align_time_series"}
                 result = await session.call_tool("fft_lowpass", {
                     "samples": [1, 2, 3, 6], "sample_rate_hz": 8, "cutoff_hz": 0,
                 })
@@ -98,4 +98,20 @@ def test_stdio():
                 assert (await session.call_tool("aggregate_variance", {
                     "autocovariances": [1, True], "horizon": 2,
                 })).isError
+                a = [100, 100, 98, 94, 98, 100, 100]
+                b = [100, 100, 100, 98, 94, 98, 100]
+                result = await session.call_tool("align_time_series", {
+                    "x": a, "y": b, "max_shift": 0,
+                })
+                assert not result.isError
+                assert result.structuredContent["distance"] == pytest.approx(40**.5)
+                result = await session.call_tool("align_time_series", {
+                    "x": a, "y": b, "max_shift": 1,
+                })
+                assert not result.isError
+                assert result.structuredContent == {
+                    "distance": 0.0,
+                    "path": [[0, 0], [0, 1], [1, 2], [2, 3], [3, 4],
+                             [4, 5], [5, 6], [6, 6]],
+                }
     asyncio.run(check())

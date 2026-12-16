@@ -15,6 +15,7 @@ Lemma provides data science methods as MCP tools. Agents pass data and parameter
 | [`theil_sen_fit`](docs/tools/theil_sen_fit.md) | Fit a robust straight line to paired observations. |
 | [`detect_mean_shifts`](docs/tools/detect_mean_shifts.md) | Find changes in the mean level of an ordered series. |
 | [`aggregate_variance`](docs/tools/aggregate_variance.md) | Compute the variance of a sum from its autocovariances. |
+| [`align_time_series`](docs/tools/align_time_series.md) | Compare time-series shapes within a maximum index shift. |
 
 ## Getting started
 

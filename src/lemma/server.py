@@ -2,6 +2,8 @@
 from typing import Annotated
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
+from .alignment import MAX_SAMPLES as MAX_ALIGNMENT_SAMPLES
+from .alignment import align_time_series as compute_alignment
 from .autocovariance import MAX_HORIZON
 from .autocovariance import aggregate_variance as compute_aggregate_variance
 from .change_points import MAX_SAMPLES as MAX_CHANGE_POINT_SAMPLES
@@ -255,6 +257,33 @@ def aggregate_variance(
     not infer the model or estimate uncertainty in its parameters.
     """
     return AggregateVarianceResult(**compute_aggregate_variance(autocovariances, horizon))
+
+
+class AlignmentResult(BaseModel):
+    distance: float
+    path: list[tuple[int, int]]
+
+
+AlignmentVector = Annotated[
+    list[Annotated[float, Field(strict=True, allow_inf_nan=False)]],
+    Field(min_length=1, max_length=MAX_ALIGNMENT_SAMPLES),
+]
+
+
+@mcp.tool()
+def align_time_series(
+    x: AlignmentVector,
+    y: AlignmentVector,
+    max_shift: Annotated[int, Field(ge=0, le=MAX_ALIGNMENT_SAMPLES - 1, strict=True)],
+) -> AlignmentResult:
+    """Align two finite numeric series using constrained dynamic time warping.
+
+    Each matched pair satisfies abs(i - j) <= max_shift. Returns the square
+    root of the summed squared differences and the zero-based matched index
+    pairs. Starts and ends at both series' endpoints. A zero shift compares
+    equal-length series index by index. This is retrospective, not a forecast.
+    """
+    return AlignmentResult(**compute_alignment(x, y, max_shift))
 
 
 def main() -> None:

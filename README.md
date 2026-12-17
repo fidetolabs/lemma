@@ -22,7 +22,7 @@ Lemma provides data science methods as MCP tools. Agents pass data and parameter
 Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-git clone https://github.com/fidetolabs/lemma.git
+git clone https://github.com/stlavocado/lemma.git
 cd lemma
 uv sync
 ```

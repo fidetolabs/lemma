@@ -1,11 +1,14 @@
 """Lemma MCP stdio server."""
-from typing import Annotated
+from typing import Annotated, Literal
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
 from .alignment import MAX_SAMPLES as MAX_ALIGNMENT_SAMPLES
 from .alignment import align_time_series as compute_alignment
 from .autocovariance import MAX_HORIZON
 from .autocovariance import aggregate_variance as compute_aggregate_variance
+from .bootstrap import MAX_SAMPLES as MAX_BOOTSTRAP_SAMPLES
+from .bootstrap import MAX_RESAMPLES, MIN_RESAMPLES, MAX_SEED
+from .bootstrap import bootstrap_ci as compute_bootstrap_ci
 from .change_points import MAX_SAMPLES as MAX_CHANGE_POINT_SAMPLES
 from .change_points import detect_mean_shifts as partition_mean_shifts
 from .decomposition import pca_project as project_pca
@@ -284,6 +287,47 @@ def align_time_series(
     equal-length series index by index. This is retrospective, not a forecast.
     """
     return AlignmentResult(**compute_alignment(x, y, max_shift))
+
+
+class BootstrapCIResult(BaseModel):
+    estimate: float
+    lower: float
+    upper: float
+    standard_error: float
+    confidence: float
+    statistic: str
+    sample_count: int
+    n_resamples: int
+    seed: int
+    method: str
+    bootstrap_estimates: list[float] | None
+
+
+@mcp.tool()
+def bootstrap_ci(
+    values: Annotated[
+        list[Annotated[float, Field(strict=True, allow_inf_nan=False)]],
+        Field(min_length=2, max_length=MAX_BOOTSTRAP_SAMPLES),
+    ],
+    statistic: Literal["mean", "median"] = "mean",
+    confidence: Annotated[float, Field(gt=0, lt=1, strict=True, allow_inf_nan=False)] = 0.95,
+    n_resamples: Annotated[int, Field(ge=MIN_RESAMPLES, le=MAX_RESAMPLES, strict=True)] = 1000,
+    seed: Annotated[int, Field(ge=0, le=MAX_SEED, strict=True)] = 42,
+    return_estimates: Annotated[bool, Field(strict=True)] = False,
+) -> BootstrapCIResult:
+    """Estimate a percentile bootstrap confidence interval for a mean or median.
+
+    Draws independent resamples of the same size as the input, with replacement.
+    Returns the original estimate, lower/upper percentile endpoints, and the
+    bootstrap standard error. A fixed seed makes the resampling reproducible.
+    Optionally return the individual estimates for plotting the distribution.
+    Assumes independent, identically distributed, representative observations;
+    unsuitable for dependent time series without a different bootstrap method.
+    An interval is approximate, not a probability statement about the parameter.
+    """
+    return BootstrapCIResult(**compute_bootstrap_ci(
+        values, statistic, confidence, n_resamples, seed, return_estimates,
+    ))
 
 
 def main() -> None:

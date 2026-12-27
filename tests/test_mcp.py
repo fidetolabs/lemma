@@ -14,7 +14,7 @@ def test_stdio():
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 tools = await session.list_tools()
-                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project", "theil_sen_fit", "detect_mean_shifts", "aggregate_variance", "align_time_series"}
+                assert {tool.name for tool in tools.tools} == {"fft_lowpass", "kalman_filter", "mmd_rbf", "pca_project", "theil_sen_fit", "detect_mean_shifts", "aggregate_variance", "align_time_series", "bootstrap_ci"}
                 result = await session.call_tool("fft_lowpass", {
                     "samples": [1, 2, 3, 6], "sample_rate_hz": 8, "cutoff_hz": 0,
                 })
@@ -114,4 +114,22 @@ def test_stdio():
                     "path": [[0, 0], [0, 1], [1, 2], [2, 3], [3, 4],
                              [4, 5], [5, 6], [6, 6]],
                 }
+                result = await session.call_tool("bootstrap_ci", {
+                    "values": [24, 37, 41, 32, 58, 44, 67, 49, 54, 39, 65, 51, 72, 47, 60, 56],
+                    "seed": 42, "return_estimates": True,
+                })
+                assert not result.isError
+                payload = result.structuredContent
+                assert payload["estimate"] == pytest.approx(49.75)
+                assert payload["lower"] == pytest.approx(43.0609375)
+                assert payload["upper"] == pytest.approx(56.5)
+                assert len(payload["bootstrap_estimates"]) == 1000
+                assert payload["method"] == "percentile_iid_bootstrap"
+                for invalid in (
+                    {"values": [True, 2]},
+                    {"values": [1, 2], "confidence": 1},
+                    {"values": [1, 2], "n_resamples": 10},
+                    {"values": [1, 2], "seed": -1},
+                ):
+                    assert (await session.call_tool("bootstrap_ci", invalid)).isError
     asyncio.run(check())

@@ -16,6 +16,7 @@ Lemma provides data science methods as MCP tools. Agents pass data and parameter
 | [`detect_mean_shifts`](docs/tools/detect_mean_shifts.md) | Find changes in the mean level of an ordered series. |
 | [`aggregate_variance`](docs/tools/aggregate_variance.md) | Compute the variance of a sum from its autocovariances. |
 | [`align_time_series`](docs/tools/align_time_series.md) | Compare time-series shapes within a maximum index shift. |
+| [`bootstrap_ci`](docs/tools/bootstrap_ci.md) | Estimate a mean or median confidence interval by resampling. |
 
 ## Getting started
 

@@ -84,7 +84,8 @@ def variance(values: list[float]) -> float:
     return sum((v - mean) ** 2 for v in values) / len(values)
 
 
-def arguments(tool: str, series: list[float], knobs: dict[str, float]) -> dict[str, Any]:
+def arguments(tool: str, series: list[float], knobs: dict[str, float],
+              scale_over: list[float] | None = None) -> dict[str, Any]:
     """The call, assembled from the series and the reader's knobs.
 
     A knob on the `spread` scale is a multiple of the series' own variance, so
@@ -93,7 +94,11 @@ def arguments(tool: str, series: list[float], knobs: dict[str, float]) -> dict[s
     algorithm is stated back to them, never hidden.
     """
     plan = SIMULATED[tool]
-    spread = max(variance(series), 1e-12) if series else 1.0
+    # **The scale is the WHOLE series', even when the call sees part of it.**
+    # Otherwise a knob means something different at every step of a walk, and
+    # the line wobbles for a reason that has nothing to do with the algorithm.
+    measured = scale_over if scale_over is not None else series
+    spread = max(variance(measured), 1e-12) if measured else 1.0
     out: dict[str, Any] = dict(plan.get("fixed") or {})
     out[plan["over"]] = series
     if plan.get("needs_x"):
@@ -121,10 +126,11 @@ def _call(tool: str) -> Callable[..., Any]:
     return where[tool]
 
 
-def run(tool: str, series: list[float], knobs: dict[str, float]) -> dict[str, Any]:
+def run(tool: str, series: list[float], knobs: dict[str, float],
+        scale_over: list[float] | None = None) -> dict[str, Any]:
     """One real call of the shipped function. Nothing is reimplemented here."""
     call = _call(tool)
-    args = arguments(tool, series, knobs)
+    args = arguments(tool, series, knobs, scale_over)
     answer = call(**args)
     said = answer if isinstance(answer, dict) else answer.model_dump()
     return {"arguments": {k: v for k, v in args.items() if not isinstance(v, list)},

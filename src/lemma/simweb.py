@@ -139,7 +139,13 @@ def create_app(*, project: str | None = None, vela: Any = None,
         """
         body = await request.json()
         tool = str(body.get("tool") or "")
-        values = [float(v) for v in (body.get("series") or [])]
+        whole = [float(v) for v in (body.get("series") or [])]
+        # `upto` walks the SAME series rather than sending a shorter one, so
+        # every frame is drawn in the same frame of reference: the labels and
+        # the observed line never change, and only the answer advances. A chart
+        # whose axes rescale on every step is a chart nobody can read.
+        upto = int(body.get("upto") or len(whole))
+        values = whole[:max(2, min(upto, len(whole)))]
         knobs = {str(k): float(v) for k, v in (body.get("knobs") or {}).items()}
         if tool not in SIMULATED:
             return JSONResponse({"error": f"{tool} has no stated way to be drawn "
@@ -147,7 +153,7 @@ def create_app(*, project: str | None = None, vela: Any = None,
         if len(values) < 2:
             return JSONResponse({"error": "at least two numbers, please"}, status_code=400)
         try:
-            answer = run(tool, values, knobs)
+            answer = run(tool, values, knobs, whole)
         except Exception as exc:                        # noqa: BLE001
             return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=422)
         # Hand the frame to Vela. The page never draws: it asks for a step and
@@ -155,11 +161,12 @@ def create_app(*, project: str | None = None, vela: Any = None,
         revision = None
         if draw is not None:
             try:
-                revision = draw(tool, body.get("labels") or [], values, answer["answer"])
+                revision = draw(tool, body.get("labels") or [], whole,
+                                answer["answer"], len(whole))
             except Exception as exc:                    # noqa: BLE001
                 return JSONResponse({"error": f"vela said: {exc}"}, status_code=502)
         return JSONResponse({"tool": tool, "points": len(values),
-                             "spread": variance(values), "revision": revision,
+                             "spread": variance(whole), "revision": revision,
                              **answer})
 
     async def charts(_: Request) -> Response:

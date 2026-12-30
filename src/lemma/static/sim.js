@@ -23,7 +23,7 @@ const el = (tag, attrs = {}, ...kids) => {
 
 const state = {
   tools: [], tool: null, series: [], labels: [], from: null, provenance: false,
-  knobs: {}, running: null, spread: null,
+  knobs: {}, running: null, spread: null, turning: null,
 };
 
 const say = (id, text, bad = false) => {
@@ -39,40 +39,76 @@ async function ask(path, options) {
   return body;
 }
 
-/** THE RUN. One request per step, each a real call over the data so far.
+/** ONE ANSWER, which is what turning a knob asks for.
  *
- *  The chunk is five points, which is what Vela's animation settles inside:
- *  one point every tenth of a second leaves the line permanently
- *  mid-transition and the chart reads as empty. */
+ *  **This is the default, and the step-by-step walk is not.** A chart that
+ *  redraws itself a hundred times while you hold a slider is unreadable, and
+ *  it answers a question nobody asked: the question a knob asks is *what does
+ *  the whole line look like at this setting*, and that is one call and one
+ *  transition. The walk still exists, deliberately, under `watch it learn`,
+ *  because how a filter CONVERGES is a different question worth seeing once.
+ */
+async function settle() {
+  if (!state.tool || state.series.length < 2) return;
+  stop();
+  const token = {};
+  state.running = token;
+  try {
+    const answer = await shot(state.series.length);
+    if (state.running !== token) return;
+    say('said-run', `${state.series.length} observations · ${stated(answer)}`);
+  } catch (err) {
+    say('said-run', String(err.message || err), true);
+  }
+}
+
+/** One real call over the data through step `n`, drawn across the whole
+ *  series so the frame of reference never moves. */
+async function shot(n) {
+  const answer = await ask('/api/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      tool: state.tool.name, knobs: state.knobs, upto: n,
+      series: state.series, labels: state.labels,
+    }),
+  });
+  state.spread = answer.spread;
+  drawKnobs();
+  return answer;
+}
+
+const stated = (answer) => Object.entries(answer.arguments)
+  .map(([k, v]) => `${k}=${typeof v === 'number' ? v.toPrecision(3) : v}`).join(' · ');
+
+/** THE WALK. The filter learning, one chunk at a time, asked for explicitly.
+ *
+ *  The chunk is a twentieth of the series and never fewer than five points, so
+ *  a long series takes the same twenty-odd seconds as a short one instead of
+ *  crawling. Each frame is still a real call over the data through that step.
+ */
 async function play() {
-  if (!state.tool) return;
+  if (!state.tool || state.series.length < 2) return;
   stop();
   const token = {};
   state.running = token;
   const total = state.series.length;
-  for (let n = Math.min(10, total); n <= total; n += 5) {
+  const step = Math.max(5, Math.round(total / 20));
+  for (let n = Math.min(step, total); n <= total; n += step) {
     if (state.running !== token) return;               // a knob moved; this answer is void
     try {
-      const answer = await ask('/api/run', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          tool: state.tool.name, knobs: state.knobs,
-          series: state.series.slice(0, n), labels: state.labels.slice(0, n),
-        }),
-      });
-      state.spread = answer.spread;
-      drawKnobs();
-      say('said-run', `step ${n} of ${total} · ${Object.entries(answer.arguments)
-        .map(([k, v]) => `${k}=${typeof v === 'number' ? v.toPrecision(3) : v}`)
-        .join(' · ')}`);
+      const answer = await shot(Math.min(n, total));
+      say('said-run', `step ${Math.min(n, total)} of ${total} · ${stated(answer)}`);
     } catch (err) {
       say('said-run', String(err.message || err), true);
       return;
     }
-    await new Promise((done) => setTimeout(done, 420));
+    await new Promise((done) => setTimeout(done, 500));
   }
-  if (state.running === token) say('said-run', `finished · ${total} observations`);
+  if (state.running === token) {
+    await shot(total);
+    say('said-run', `finished · ${total} observations`);
+  }
 }
 
 function stop() {
@@ -105,8 +141,13 @@ function drawKnobs() {
           state.knobs[knob.name] = Number(ev.target.value);
           stop();                                      // rule 3
           drawKnobs();
-          say('said-run', 'a knob moved — the run restarts from the first observation');
-          play();
+          say('said-run', 'turning…');
+          // **Debounced, because a drag is one intention, not forty.** A
+          // request per pixel both floods the server and shows the reader
+          // forty answers they never asked to see; the answer they want is
+          // the one at the setting they stopped on.
+          clearTimeout(state.turning);
+          state.turning = setTimeout(settle, 180);
         },
       }),
       el('div', { class: 'why' }, knob.says),
@@ -125,7 +166,7 @@ function loaded(answer) {
   say('said-data', `${answer.values.length} numbers · ${where}`
     + (state.provenance ? '' : ' · no provenance: nothing states where these came from'));
   drawKnobs();
-  play();
+  settle();
 }
 
 async function start() {
@@ -145,7 +186,7 @@ async function start() {
     document.getElementById('beneath-h').textContent = (state.tool.draws || [])
       .slice(1).join(', ') || 'underneath';
     drawKnobs();
-    if (state.series.length) play();
+    if (state.series.length) settle();
   };
   picker.addEventListener('change', pick);
   pick();
@@ -189,6 +230,7 @@ async function start() {
       loaded(await ask(`/api/fetch?url=${encodeURIComponent(document.getElementById('url').value)}`));
     } catch (err) { say('said-data', String(err.message || err), true); }
   });
+  document.getElementById('answer').addEventListener('click', settle);
   document.getElementById('play').addEventListener('click', play);
   document.getElementById('stop').addEventListener('click', () => {
     stop(); say('said-run', 'stopped');

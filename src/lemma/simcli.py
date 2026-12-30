@@ -67,17 +67,30 @@ def _drawing(base_url: str, allow: list[str] | None = None,
     embeds = {name: f"{base_url}/v/{token}/c/{chart}" for name, chart in charts.items()}
 
     def draw(tool: str, labels: list[str], series: list[float],
-             answer: dict[str, Any]) -> int:
+             answer: dict[str, Any], width: int | None = None) -> int:
+        """One frame, drawn in a frame of reference that does not move.
+
+        A partial answer is padded with `null`, never with its own last value:
+        a hole is honest and a flat tail is a claim the algorithm never made.
+        Vela holds the x labels and the observed line still, so a reader sees
+        one line advancing rather than the whole picture redrawn.
+        """
         from .sim import SIMULATED
         plan = SIMULATED[tool]
-        marks = list(labels) or [str(i) for i in range(len(series))]
-        lines = [Series(name="observed", values=[float(v) for v in series])]
+        wide = width or len(series)
+        marks = (list(labels) or [str(i) for i in range(len(series))])[:wide]
+        marks += [str(i) for i in range(len(marks), wide)]
+
+        def across(values: list[Any]) -> list[Any]:
+            got = [float(v) for v in values][:wide]
+            return got + [None] * (wide - len(got))
+
+        lines = [Series(name="observed", values=across(series))]
         for key in plan["lines"]:
-            values = answer.get(key) or []
-            lines.append(Series(name=key, values=[float(v) for v in values]))
+            lines.append(Series(name=key, values=across(answer.get(key) or [])))
         revision = store.update_chart(dashboard, charts[ANSWER], labels=marks,
                                       series=lines)["revision"]
-        beneath = [Series(name=key, values=[float(v) for v in (answer.get(key) or [])])
+        beneath = [Series(name=key, values=across(answer.get(key) or []))
                    for key in plan.get("beneath", [])]
         if beneath:
             revision = store.update_chart(dashboard, charts[BENEATH], labels=marks,

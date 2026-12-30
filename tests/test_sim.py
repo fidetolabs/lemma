@@ -100,6 +100,24 @@ def test_the_algorithms_own_error_is_passed_through_not_rewritten(client):
     assert "variance" in answer.json()["error"].lower()
 
 
+def test_a_partial_run_is_drawn_across_the_whole_series(client):
+    """The frame of reference must not move while the answer grows.
+
+    `upto` walks the same series rather than sending a shorter one, so the
+    labels and the observed line are identical on every frame and only the
+    answer advances. A chart that rescales its axes every step is a chart
+    nobody can read -- and padding a partial answer with its own last value
+    instead of `null` would draw a flat tail the algorithm never stated.
+    """
+    series = rising(60)
+    answer = client.post("/api/run", json={
+        "tool": "kalman_filter", "series": series, "upto": 20}).json()
+    assert answer["points"] == 20
+    assert len(answer["answer"]["filtered_means"]) == 20
+    # the spread is the WHOLE series', so a knob means the same thing at every step
+    assert answer["spread"] == pytest.approx(variance(series))
+
+
 def test_what_a_probe_is_told(client):
     said = client.get("/alive").json()
     assert said["lemma"] is True

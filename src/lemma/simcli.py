@@ -31,7 +31,8 @@ def _busy(port: int) -> bool:
         probe.close()
 
 
-def _drawing(base_url: str, allow: list[str] | None = None):
+def _drawing(base_url: str, allow: list[str] | None = None,
+             framed_by: str | None = None):
     """Vela, as a library, on its own port. Returns (app, embeds, draw).
 
     **Mounted under a path it does not serve correctly.** Vela's own page asks
@@ -84,7 +85,16 @@ def _drawing(base_url: str, allow: list[str] | None = None):
         return revision
 
     allowed = ["127.0.0.1", "localhost", "testserver", *(allow or [])]
-    return vela_app(store, allowed_hosts=allowed), embeds, draw
+    # **A port is an origin.** This page and its charts are served on two
+    # different ports, so the simulator is a cross-origin ancestor of its own
+    # chart and Vela's embed policy must name it -- otherwise the frame is
+    # refused by the browser and draws a broken-document icon, which looks for
+    # all the world like a dead server.
+    ancestors = ["'self'", "http://127.0.0.1:*", "http://localhost:*"]
+    if framed_by:
+        ancestors.append(framed_by.rstrip("/"))
+    return (vela_app(store, allowed_hosts=allowed, embed_frame_ancestors=ancestors),
+            embeds, draw)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -96,6 +106,15 @@ def main(argv: list[str] | None = None) -> int:
                          "(default: one above --port)")
     ap.add_argument("--allow-host", action="append", default=None, metavar="NAME",
                     help="another name this is reached at, e.g. a tailnet host")
+    ap.add_argument("--public-base", default=None, metavar="URL",
+                    help="where THIS page is reached from a reader's browser, e.g. "
+                         "https://host.ts.net:8444 . Vela's embed policy has to "
+                         "name it: a different port is a different origin.")
+    ap.add_argument("--public-chart-base", default=None, metavar="URL",
+                    help="where the CHART is reached from a reader's browser, e.g. "
+                         "https://host.ts.net:8445 . A remote reader cannot reach "
+                         "127.0.0.1, so an embed URL minted against loopback loads "
+                         "nothing; the host in it is also allowed automatically.")
     ap.add_argument("--project", default=None, metavar="PATH",
                     help="a qanat project, so a series can be asked for by name "
                          "and a result can be traced back to the filing it came from")
@@ -114,7 +133,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"port {vela_port} is already serving something; Vela wants it",
               file=sys.stderr)
         return 2
-    vela, embeds, draw = _drawing(f"http://127.0.0.1:{vela_port}", args.allow_host)
+    from urllib.parse import urlparse
+    seen_as = (args.public_chart_base or f"http://127.0.0.1:{vela_port}").rstrip("/")
+    allow = list(args.allow_host or [])
+    if args.public_chart_base:
+        named = urlparse(args.public_chart_base).hostname
+        if named and named not in allow:
+            # The guard must name every address the chart answers at, and the
+            # reader's address is the one it was told to hand out.
+            allow.append(named)
+    vela, embeds, draw = _drawing(seen_as, allow, args.public_base)
     if vela is None:
         print("vela is not installed, so nothing will be drawn: install the "
               "`sim` extra to see the chart.", file=sys.stderr)

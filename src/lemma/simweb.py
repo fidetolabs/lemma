@@ -167,9 +167,17 @@ def create_app(*, project: str | None = None, vela: Any = None,
         return JSONResponse({"embeds": embeds or {}, "drawing": bool(draw)})
 
     async def alive(_: Request) -> Response:
-        """What Vista probes before framing this page."""
+        """What another page probes before framing this one.
+
+        **Open to any origin, and only this route.** A cross-origin frame
+        cannot be asked whether it loaded, so an observer has to ask something
+        else first -- and the something else must answer, or every frame reads
+        as dead. Nothing is exposed here beyond which algorithms exist, which
+        the page says out loud anyway.
+        """
         return JSONResponse({"lemma": True, "simulates": sorted(SIMULATED),
-                             "project": bool(project), "draws": bool(vela)})
+                             "project": bool(project), "draws": bool(draw)},
+                            headers={"Access-Control-Allow-Origin": "*"})
 
     routes: list[Any] = [
         Route("/", _page),

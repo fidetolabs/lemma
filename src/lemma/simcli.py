@@ -32,7 +32,7 @@ def _busy(port: int) -> bool:
 
 
 def _drawing(base_url: str, allow: list[str] | None = None,
-             framed_by: str | None = None):
+             framed_by: list[str] | None = None):
     """Vela, as a library, on its own port. Returns (app, embeds, draw).
 
     **Mounted under a path it does not serve correctly.** Vela's own page asks
@@ -90,9 +90,13 @@ def _drawing(base_url: str, allow: list[str] | None = None,
     # chart and Vela's embed policy must name it -- otherwise the frame is
     # refused by the browser and draws a broken-document icon, which looks for
     # all the world like a dead server.
+    #
+    # **And an ancestor is not just the parent.** `frame-ancestors` is checked
+    # against EVERY frame above this one, so a chart inside the simulator
+    # inside Vista has two ancestors, and naming only the parent refuses the
+    # chart with the same message as a dead server.
     ancestors = ["'self'", "http://127.0.0.1:*", "http://localhost:*"]
-    if framed_by:
-        ancestors.append(framed_by.rstrip("/"))
+    ancestors += [url.rstrip("/") for url in (framed_by or [])]
     return (vela_app(store, allowed_hosts=allowed, embed_frame_ancestors=ancestors),
             embeds, draw)
 
@@ -110,6 +114,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="where THIS page is reached from a reader's browser, e.g. "
                          "https://host.ts.net:8444 . Vela's embed policy has to "
                          "name it: a different port is a different origin.")
+    ap.add_argument("--framed-by", action="append", default=None, metavar="URL",
+                    help="another page that embeds this one, e.g. Vista. Repeatable, "
+                         "and needed for EVERY frame above the chart: a chart inside "
+                         "the simulator inside Vista has two ancestors.")
     ap.add_argument("--public-chart-base", default=None, metavar="URL",
                     help="where the CHART is reached from a reader's browser, e.g. "
                          "https://host.ts.net:8445 . A remote reader cannot reach "
@@ -142,7 +150,8 @@ def main(argv: list[str] | None = None) -> int:
             # The guard must name every address the chart answers at, and the
             # reader's address is the one it was told to hand out.
             allow.append(named)
-    vela, embeds, draw = _drawing(seen_as, allow, args.public_base)
+    above = [u for u in [args.public_base, *(args.framed_by or [])] if u]
+    vela, embeds, draw = _drawing(seen_as, allow, above)
     if vela is None:
         print("vela is not installed, so nothing will be drawn: install the "
               "`sim` extra to see the chart.", file=sys.stderr)

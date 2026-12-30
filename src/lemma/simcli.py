@@ -1,0 +1,135 @@
+"""`lemma sim` -- the simulator, with Vela drawing inside it.
+
+Separate from the MCP entry point on purpose: an agent gets stdio, a person
+gets a page, and neither waits on the other.
+"""
+from __future__ import annotations
+
+import argparse
+import socket
+import sys
+from threading import Thread
+from typing import Any
+
+#: Charts the page frames. Two, not three: the answer over the series, and
+#: whatever the algorithm reports about its own working underneath -- the gain
+#: of a filter is the picture of it learning, and a reader who sees only the
+#: answer cannot tell a converged filter from a lucky one.
+ANSWER, BENEATH = "answer", "beneath"
+
+
+def _busy(port: int) -> bool:
+    """Ask, do not bind: a port just released sits in TIME_WAIT, where binding
+    fails although nothing is listening."""
+    probe = socket.socket()
+    probe.settimeout(0.4)
+    try:
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+    except OSError:
+        return False
+    finally:
+        probe.close()
+
+
+def _drawing(base_url: str, allow: list[str] | None = None):
+    """Vela, as a library, on its own port. Returns (app, embeds, draw).
+
+    **Mounted under a path it does not serve correctly.** Vela's own page asks
+    for `/events` and `/v/...` at the ROOT, so mounting its app at `/chart`
+    gives a frame that loads and then waits forever for a stream that is one
+    path segment away. Running it on its own port costs one socket and keeps
+    Vela's URLs exactly as Vela writes them -- which is also what makes the
+    embed identical to the one Vista frames.
+
+    Vela has no HTTP write door by design -- only MCP -- so a second process
+    cannot update a chart. Importing it keeps ONE renderer for every surface
+    instead of inventing a write API here, and the chart a reader sees is
+    byte-identical to the one Vela or Vista would show.
+    """
+    try:
+        from vela.state import Series, Store
+        from vela.web import create_app as vela_app
+    except ImportError:
+        return None, {}, None
+
+    store = Store(base_url)
+    # The host guard is not access control -- it stops DNS rebinding -- so it
+    # has to name every address the chart is reached at, including whatever
+    # name a reader's own machine uses when this page is served over a tailnet.
+    dashboard = store.create_dashboard("lemma · the simulator")["dashboard_id"]
+    charts = {
+        ANSWER: store.create_chart(dashboard, "the answer, over the series", "line")["chart_id"],
+        BENEATH: store.create_chart(dashboard, "what it says about its own working",
+                                    "line")["chart_id"],
+    }
+    token = store._viewing[dashboard]                 # the viewer's own handle
+    embeds = {name: f"{base_url}/v/{token}/c/{chart}" for name, chart in charts.items()}
+
+    def draw(tool: str, labels: list[str], series: list[float],
+             answer: dict[str, Any]) -> int:
+        from .sim import SIMULATED
+        plan = SIMULATED[tool]
+        marks = list(labels) or [str(i) for i in range(len(series))]
+        lines = [Series(name="observed", values=[float(v) for v in series])]
+        for key in plan["lines"]:
+            values = answer.get(key) or []
+            lines.append(Series(name=key, values=[float(v) for v in values]))
+        revision = store.update_chart(dashboard, charts[ANSWER], labels=marks,
+                                      series=lines)["revision"]
+        beneath = [Series(name=key, values=[float(v) for v in (answer.get(key) or [])])
+                   for key in plan.get("beneath", [])]
+        if beneath:
+            revision = store.update_chart(dashboard, charts[BENEATH], labels=marks,
+                                          series=beneath)["revision"]
+        return revision
+
+    allowed = ["127.0.0.1", "localhost", "testserver", *(allow or [])]
+    return vela_app(store, allowed_hosts=allowed), embeds, draw
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="lemma sim",
+                                 description="turn a knob and watch the answer change")
+    ap.add_argument("--port", type=int, default=8799)
+    ap.add_argument("--vela-port", type=int, default=None,
+                    help="where Vela serves the charts this page frames "
+                         "(default: one above --port)")
+    ap.add_argument("--allow-host", action="append", default=None, metavar="NAME",
+                    help="another name this is reached at, e.g. a tailnet host")
+    ap.add_argument("--project", default=None, metavar="PATH",
+                    help="a qanat project, so a series can be asked for by name "
+                         "and a result can be traced back to the filing it came from")
+    args = ap.parse_args(argv)
+
+    if _busy(args.port):
+        print(f"port {args.port} is already serving something; stop it first",
+              file=sys.stderr)
+        return 2
+
+    import uvicorn
+
+    from .simweb import create_app
+    vela_port = args.vela_port or (args.port + 1)
+    if _busy(vela_port):
+        print(f"port {vela_port} is already serving something; Vela wants it",
+              file=sys.stderr)
+        return 2
+    vela, embeds, draw = _drawing(f"http://127.0.0.1:{vela_port}", args.allow_host)
+    if vela is None:
+        print("vela is not installed, so nothing will be drawn: install the "
+              "`sim` extra to see the chart.", file=sys.stderr)
+    else:
+        drawing = uvicorn.Server(uvicorn.Config(vela, host="127.0.0.1", port=vela_port,
+                                                log_level="warning"))
+        Thread(target=drawing.run, daemon=True).start()
+        print(f"drawing     : http://127.0.0.1:{vela_port}")
+    app = create_app(project=args.project, vela=None, draw=draw, embeds=embeds)
+    print(f"simulator   : http://127.0.0.1:{args.port}")
+    if args.project:
+        print(f"project     : {args.project}")
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

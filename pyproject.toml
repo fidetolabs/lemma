@@ -13,13 +13,20 @@ requires-python = ">=3.10"
 dependencies = ["mcp>=1.12,<2", "numpy>=1.24,<3", "pydantic>=2,<3"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10"]
+dev = ["pytest>=8,<10", "httpx>=0.27"]
+# The simulator: a page where a person turns a knob. Optional because the MCP
+# server -- the thing an agent talks to -- needs none of it.
+sim = ["starlette>=0.37", "uvicorn>=0.30", "vela-fdtl>=0.1"]
 
 [project.scripts]
 lemma = "lemma.server:main"
+lemma-sim = "lemma.simcli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/lemma"]
+
+[tool.uv.sources]
+vela-fdtl = { path = "../vela", editable = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

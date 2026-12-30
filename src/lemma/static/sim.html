@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lemma · simulator</title>
+<link rel="stylesheet" href="/static/sim.css">
+</head>
+<body>
+<header>
+  <h1>lemma</h1>
+  <p class="sub">turn a knob and watch the answer change — every frame is a real
+    call of the shipped function over the data up to that step</p>
+</header>
+
+<main>
+  <section class="col">
+    <div class="panel">
+      <div class="panel-h">the algorithm</div>
+      <div class="panel-b">
+        <select id="tool"></select>
+        <p class="doc" id="doc"></p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">the data</div>
+      <div class="panel-b">
+        <div class="doors">
+          <a href="#" class="door on" data-door="stored">from a project</a>
+          <a href="#" class="door" data-door="pasted">pasted</a>
+          <a href="#" class="door" data-door="fetched">a URL</a>
+        </div>
+
+        <div class="door-b" data-door="stored">
+          <label>table <input id="table" value="metrics.pe" spellcheck="false"></label>
+          <label>subject <input id="subject" value="0000320193" spellcheck="false"></label>
+          <button class="btn" id="load-stored">load</button>
+        </div>
+        <div class="door-b hidden" data-door="pasted">
+          <textarea id="pasted" rows="4" spellcheck="false"
+            placeholder="one number per line, or comma separated"></textarea>
+          <button class="btn" id="load-pasted">use these</button>
+        </div>
+        <div class="door-b hidden" data-door="fetched">
+          <label>url <input id="url" spellcheck="false" placeholder="https://…/series.json"></label>
+          <button class="btn" id="load-fetched">fetch</button>
+        </div>
+        <p class="said" id="said-data">nothing loaded yet</p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">the knobs</div>
+      <div class="panel-b" id="knobs"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">the run</div>
+      <div class="panel-b run">
+        <button class="btn big" id="play">run it</button>
+        <button class="btn" id="stop">stop</button>
+        <span class="said" id="said-run">idle</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="col wide">
+    <div class="panel">
+      <div class="panel-h">as it is drawn — by vela, in this page</div>
+      <iframe id="chart" title="the answer"></iframe>
+    </div>
+    <div class="panel">
+      <div class="panel-h" id="beneath-h">underneath</div>
+      <iframe id="beneath" title="underneath"></iframe>
+    </div>
+  </section>
+</main>
+<script src="/static/sim.js"></script>
+</body>
+</html>

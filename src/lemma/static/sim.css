@@ -37,8 +37,28 @@ label{display:block;font-size:11px;color:var(--fg-faint);margin-bottom:7px}
 .btn.big{color:var(--key);border-color:var(--key)}
 .said{color:var(--fg-faint);font-family:var(--mono);font-size:11px;display:block;margin-top:9px}
 .said.bad{color:var(--red)}
-.run{display:flex;align-items:center;gap:9px}
-.run .said{margin:0}
+/* Buttons keep their words on one line; what the run is saying goes under
+   them rather than being squeezed into the gap beside them. */
+.run{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.btn{white-space:nowrap}
+.run .said{margin:0;flex-basis:100%}
+/* The four steps, in the order a person takes them. A step that cannot be
+   taken yet is dimmed rather than hidden: hiding changes the page's shape
+   under the reader, dimming says "this comes next". */
+.step{display:inline-block;width:15px;height:15px;line-height:15px;text-align:center;
+  margin-right:7px;color:var(--bg);background:var(--fg-faint);font-weight:400}
+.panel.waiting{opacity:.42}
+.panel.waiting .panel-b{pointer-events:none}
+
+/* The numbers the tool returned, before the picture of them. */
+table.result{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11px}
+table.result td{padding:3px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td.rk{color:var(--fg-faint);width:46%}
+td.rv{color:var(--key);word-break:break-all}
+.given{margin-top:9px;color:var(--fg-faint);font-family:var(--mono);font-size:10px;
+  word-break:break-all}
+.given b{color:var(--fg-dim);font-weight:400}
+
 /* Whether what is loaded is something this algorithm will take -- answered
    from the algorithm's own limits, before a reader presses anything. */
 .fit{font-family:var(--mono);font-size:11px;margin:6px 0 0;color:var(--key)}

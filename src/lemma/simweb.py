@@ -212,8 +212,15 @@ def create_app(*, project: str | None = None, vela: Any = None,
         # follows the answer's shape -- an interval is a bar, a bootstrap a
         # histogram, a filter a line -- and a page that framed one chart for
         # everything would be deciding that shape in advance.
-        answer["answer"] = {k: v for k, v in answer["answer"].items()
-                            if not (isinstance(v, list) and len(v) > 600)}
+        # A long array is not a result anybody reads, and sending it twice --
+        # once to be drawn, once to be printed -- is the page paying for a
+        # column nobody scrolls. Its LENGTH is kept, because "500 values" is
+        # the fact a reader checks.
+        said = answer["answer"]
+        answer["answer"] = {k: v for k, v in said.items()
+                            if not (isinstance(v, list) and len(v) > 40)}
+        answer["sizes"] = {k: len(v) for k, v in said.items()
+                           if isinstance(v, list) and len(v) > 40}
         return JSONResponse({"tool": tool, "points": len(values),
                              "spread": variance(whole), **drawn, **answer})
 

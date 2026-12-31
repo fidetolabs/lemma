@@ -75,6 +75,7 @@ async function shot(n) {
   });
   state.spread = answer.spread;
   drawKnobs();
+  showResult(answer);
   // **The frames follow the answer.** A tool's chart is made the first time it
   // is drawn, because its kind follows the shape of what the algorithm
   // returned; the page re-points rather than assuming one chart fits all.
@@ -87,6 +88,36 @@ async function shot(n) {
   if (under) under.classList.toggle('hidden', !has);
   if (has) document.getElementById('beneath-h').textContent = answer.beneath_says || 'underneath';
   return answer;
+}
+
+/** THE NUMBERS, which is what the tool actually returned.
+ *
+ *  A chart is a shape: nobody can read a value off it, quote it, or check it
+ *  against a filing. The scalars the algorithm stated are shown as they came
+ *  back -- not rounded, not renamed -- with the long arrays left to the chart,
+ *  since a column of five hundred numbers is not a result anybody reads.
+ */
+function showResult(answer) {
+  const said = answer.answer || {};
+  const scalars = Object.entries(said)
+    .filter(([, v]) => v === null || typeof v !== 'object');
+  const arrays = [
+    ...Object.entries(said).filter(([, v]) => Array.isArray(v))
+      .map(([k, v]) => [k, `[${v.map((n) => (typeof n === 'number' ? n.toPrecision(5) : n))
+        .join(', ')}]`]),
+    ...Object.entries(answer.sizes || {}).map(([k, n]) => [k, `${n} values — drawn below`]),
+  ];
+  const given = Object.entries(answer.arguments || {});
+
+  document.getElementById('result').replaceChildren(
+    el('table', { class: 'result' },
+      el('tbody', {},
+        ...[...scalars, ...arrays].map(([k, v]) => el('tr', {},
+          el('td', { class: 'rk' }, k),
+          el('td', { class: 'rv' }, typeof v === 'number' ? String(v) : String(v)))))),
+    el('div', { class: 'given' },
+      el('b', {}, 'called with '),
+      given.map(([k, v]) => `${k}=${v}`).join(' · ')));
 }
 
 const stated = (answer) => Object.entries(answer.arguments)
@@ -199,6 +230,12 @@ function loaded(answer) {
  *  advice no tool ever agreed to.
  */
 function fits() {
+  // **A step nobody can take yet is dimmed, not hidden.** Hiding it would make
+  // the page change shape under a reader; dimming says "this comes next".
+  const ready = state.series.length >= 2;
+  for (const id of ['step-tool', 'step-knobs', 'step-run']) {
+    document.getElementById(id).classList.toggle('waiting', !ready);
+  }
   const node = document.getElementById('said-fit');
   node.classList.remove('bad', 'warn');
   if (!state.tool || !state.series.length) { node.textContent = ''; return; }
@@ -246,6 +283,7 @@ async function start() {
   };
   picker.addEventListener('change', pick);
   pick();
+  fits();
 
   const charts = await ask('/api/charts');
   if (!charts.drawing) {

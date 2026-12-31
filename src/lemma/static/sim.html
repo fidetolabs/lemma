@@ -9,23 +9,17 @@
 <body>
 <header>
   <h1>lemma</h1>
-  <p class="sub">turn a knob and watch the answer change — every frame is a real
-    call of the shipped function over the data up to that step</p>
+  <p class="sub">load a series, pick an algorithm, turn its knobs, run it — every
+    answer on this page is a real call of the shipped function</p>
 </header>
 
 <main>
   <section class="col">
+    <!-- The data comes FIRST: an algorithm is chosen for the series in front of
+         you, and whether it even accepts that series cannot be said until the
+         series exists. -->
     <div class="panel">
-      <div class="panel-h">the algorithm</div>
-      <div class="panel-b">
-        <select id="tool"></select>
-        <p class="doc" id="doc"></p>
-        <div id="refused"></div>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="panel-h">the data</div>
+      <div class="panel-h"><b class="step">1</b> the data</div>
       <div class="panel-b">
         <div class="doors">
           <a href="#" class="door on" data-door="stored">from a project</a>
@@ -49,17 +43,26 @@
           <button class="btn" id="load-fetched">fetch</button>
         </div>
         <p class="said" id="said-data">nothing loaded yet</p>
-        <p class="fit" id="said-fit"></p>
       </div>
     </div>
 
-    <div class="panel">
-      <div class="panel-h">the knobs</div>
+    <div class="panel" id="step-tool">
+      <div class="panel-h"><b class="step">2</b> the algorithm</div>
+      <div class="panel-b">
+        <select id="tool"></select>
+        <p class="fit" id="said-fit"></p>
+        <p class="doc" id="doc"></p>
+        <div id="refused"></div>
+      </div>
+    </div>
+
+    <div class="panel" id="step-knobs">
+      <div class="panel-h"><b class="step">3</b> the knobs</div>
       <div class="panel-b" id="knobs"></div>
     </div>
 
-    <div class="panel">
-      <div class="panel-h">the run</div>
+    <div class="panel" id="step-run">
+      <div class="panel-h"><b class="step">4</b> run</div>
       <div class="panel-b run">
         <button class="btn big" id="answer">answer now</button>
         <button class="btn" id="play">watch it learn</button>
@@ -70,8 +73,17 @@
   </section>
 
   <section class="col wide">
+    <!-- **The numbers, then the picture.** A chart is a shape and a reader
+         cannot read a value off it; the tool answered in numbers and those are
+         what can be quoted, checked and pasted elsewhere. -->
     <div class="panel">
-      <div class="panel-h">as it is drawn — by vela, in this page</div>
+      <div class="panel-h">what it answered</div>
+      <div class="panel-b" id="result">
+        <p class="said">nothing has been run yet</p>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-h" id="chart-h">as it is drawn — by vela, in this page</div>
       <iframe id="chart" title="the answer"></iframe>
     </div>
     <div class="panel hidden" id="beneath-wrap">

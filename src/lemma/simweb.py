@@ -73,21 +73,23 @@ def create_app(*, project: str | None = None, vela: Any = None,
         listed = await mcp.list_tools()
         said = {t.name: t for t in listed}
         out = []
-        for name, plan in SIMULATED.items():
+        for name, plan in SIMULATED.items():  # noqa: PLR1702
             tool = said.get(name)
             out.append({
                 "name": name,
+                "knob_scale": {k["name"]: k["scale"] for k in plan["knobs"]},
                 # The server's own sentence and schema. The page writes no
                 # description of its own; an undocumented tool simply has none.
                 "description": (tool.description or "").strip() if tool else "",
                 "schema": (tool.inputSchema or {}) if tool else {},
                 "knobs": plan["knobs"],
-                "draws": plan["lines"] + plan.get("beneath", []),
-                "surface": list(plan.get("surface") or []),
             })
-        return JSONResponse({"tools": out,
-                             "not_simulated": sorted(
-                                 set(said) - set(SIMULATED))})
+        # A tool with no stated drawing is listed WITH ITS REASON. Absence
+        # reads as a bug; a stated refusal reads as a boundary.
+        from .sim import NOT_SIMULATED
+        return JSONResponse({"tools": out, "not_simulated": [
+            {"name": name, "why": NOT_SIMULATED.get(name, "no stated way to draw it yet")}
+            for name in sorted(set(said) - set(SIMULATED))]})
 
     async def series(request: Request) -> Response:
         """Door 1: by address, from a Qanat project."""
@@ -158,19 +160,25 @@ def create_app(*, project: str | None = None, vela: Any = None,
             return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=422)
         # Hand the frame to Vela. The page never draws: it asks for a step and
         # the chart it is framing changes underneath it.
-        revision = None
+        drawn: dict[str, Any] = {}
         if draw is not None:
             try:
-                revision = draw(tool, body.get("labels") or [], whole,
-                                answer["answer"], len(whole))
+                drawn = draw(tool, body.get("labels") or [], whole,
+                             answer["answer"], len(whole))
             except Exception as exc:                    # noqa: BLE001
                 return JSONResponse({"error": f"vela said: {exc}"}, status_code=502)
+        # **The chart addresses come back with the answer, not before it.** A
+        # tool's picture is made the first time it is drawn, because the kind
+        # follows the answer's shape -- an interval is a bar, a bootstrap a
+        # histogram, a filter a line -- and a page that framed one chart for
+        # everything would be deciding that shape in advance.
+        answer["answer"] = {k: v for k, v in answer["answer"].items()
+                            if not (isinstance(v, list) and len(v) > 600)}
         return JSONResponse({"tool": tool, "points": len(values),
-                             "spread": variance(whole), "revision": revision,
-                             **answer})
+                             "spread": variance(whole), **drawn, **answer})
 
     async def charts(_: Request) -> Response:
-        """Where the drawings are, so the page frames rather than plots."""
+        """Whether anything is drawing at all. The addresses arrive per run."""
         return JSONResponse({"embeds": embeds or {}, "drawing": bool(draw)})
 
     async def alive(_: Request) -> Response:

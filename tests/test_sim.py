@@ -77,12 +77,45 @@ def test_the_tools_answer_with_their_own_words(client):
     assert [k["name"] for k in kalman["knobs"]] == ["process_variance", "measurement_variance"]
 
 
-def test_a_tool_with_no_stated_way_to_be_drawn_is_refused_by_name(client):
-    answer = client.post("/api/run", json={"tool": "mmd_rbf", "series": [1.0, 2.0]})
+def test_a_tool_with_no_stated_way_to_be_drawn_is_refused_with_its_reason(client):
+    """Absence reads as a bug; a stated refusal reads as a boundary."""
+    answer = client.post("/api/run", json={"tool": "pca_project", "series": [1.0, 2.0]})
     assert answer.status_code == 400
     assert "no stated way to be drawn" in answer.json()["error"]
-    # ...and it is listed as such rather than hidden.
-    assert "mmd_rbf" in client.get("/api/tools").json()["not_simulated"]
+    listed = {t["name"]: t["why"] for t in client.get("/api/tools").json()["not_simulated"]}
+    assert "several columns" in listed["pca_project"]
+    assert "two series" in listed["align_time_series"]
+
+
+def test_every_answer_states_its_own_shape(client):
+    """A chart kind follows the answer, never the other way round.
+
+    An interval is a bar, a bootstrap is a histogram of its own resamples, a
+    filter is a line. Forcing them into one chart would be the page deciding
+    what each answer looks like.
+    """
+    from lemma.sim import framed, run
+    series = rising(80)
+    shapes = {}
+    for tool in ("kalman_filter", "theil_sen_fit", "detect_mean_shifts",
+                 "bootstrap_ci", "mmd_rbf"):
+        said = run(tool, series, {})["answer"]
+        plan = framed(tool, series, [str(i) for i in range(80)], said, 80)
+        shapes[tool] = (plan["main"]["kind"],
+                        plan["beneath"]["kind"] if plan["beneath"] else None)
+    assert shapes["kalman_filter"] == ("line", "line")
+    assert shapes["theil_sen_fit"] == ("line", None)
+    assert shapes["detect_mean_shifts"] == ("line", None)
+    assert shapes["bootstrap_ci"] == ("histogram", "bar")
+    assert shapes["mmd_rbf"] == ("histogram", "bar")
+
+
+def test_a_step_line_repeats_only_what_the_algorithm_stated():
+    """Rendering, not deriving: each level is repeated across the span the
+    algorithm itself said it belongs to."""
+    from lemma.sim import _steps
+    said = [{"start": 0, "end": 3, "mean": 1.0}, {"start": 3, "end": 5, "mean": 9.0}]
+    assert _steps(said, 5) == [1.0, 1.0, 1.0, 9.0, 9.0]
 
 
 def test_asking_for_a_stored_series_without_a_project_says_so(client):

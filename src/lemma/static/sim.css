@@ -39,6 +39,11 @@ label{display:block;font-size:11px;color:var(--fg-faint);margin-bottom:7px}
 .said.bad{color:var(--red)}
 .run{display:flex;align-items:center;gap:9px}
 .run .said{margin:0}
+/* The tools that cannot be drawn here, with the reason each one gives. */
+.refused{color:var(--fg-faint);font-size:11px;margin-top:8px;padding-left:9px;
+  border-left:1px solid var(--line-2)}
+.refused b{color:var(--fg-dim);font-family:var(--mono);font-weight:400}
+
 .knob{margin-bottom:13px}
 .knob-h{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px}
 .knob-h b{color:var(--key);font-weight:400}

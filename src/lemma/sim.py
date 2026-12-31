@@ -35,20 +35,59 @@ from typing import Any, Callable
 
 STATIC = Path(__file__).parent / "static"
 
-#: The algorithms this page can run, and what each one draws. A tool not named
-#: here is not hidden: it has no stated way to be drawn over a series yet, and
-#: the page says that instead of guessing one.
+#: The algorithms this page can run, and how each one is DRAWN. A tool answers
+#: in whatever shape its maths has -- a series, an interval, a single number --
+#: and the drawing follows the answer rather than the other way round: a
+#: confidence interval is three marks on a bar, a bootstrap is a histogram of
+#: its own resamples, a change point is a step laid over the data. Forcing them
+#: all into a line chart would be the page deciding what the answer looks like.
 #:
-#: `over` is the argument the series is passed as; `lines` are the result keys
-#: worth drawing against it; `knobs` are the arguments a reader may turn, with
-#: the scale each one is expressed in -- `spread` means *a multiple of the
-#: series' own variance*, which is the only way a default can be stated without
-#: knowing the data.
+#: `over` is the argument the series is passed as; `knobs` are the arguments a
+#: reader may turn, with the scale each is expressed in -- `spread` means *a
+#: multiple of the series' own variance*, the only way a default can be stated
+#: without knowing the data. `frame` turns one answer into Vela's own shape.
+#:
+#: A tool absent from here is listed as `not_simulated` WITH ITS REASON, never
+#: hidden: absence reads as a bug, a stated refusal reads as a boundary.
+NOT_SIMULATED: dict[str, str] = {
+    "pca_project": "takes a table of several columns, not one series — the page "
+                   "would have to invent the other columns",
+    "aggregate_variance": "takes an autocovariance model, not observations — "
+                          "estimating one here would be maths this page does not ship",
+    "align_time_series": "compares two series, and this page loads one",
+}
+
+
+def _line(labels, width, *named):
+    """A line chart, every series padded to the same width with `null`.
+
+    Padding with a last value instead would draw a flat tail the algorithm
+    never stated.
+    """
+    def across(values):
+        got = [None if v is None else float(v) for v in values][:width]
+        return got + [None] * (width - len(got))
+    return {"kind": "line", "labels": labels[:width],
+            "series": [{"name": name, "values": across(values)} for name, values in named]}
+
+
+def _steps(segments: list[dict], width: int) -> list[float | None]:
+    """The stated segment means, laid out one value per observation.
+
+    This is rendering, not deriving: every number here was returned by the
+    algorithm, and all that happens is each one is repeated across the span the
+    algorithm said it belongs to.
+    """
+    out: list[float | None] = [None] * width
+    for segment in segments:
+        for i in range(int(segment["start"]), min(int(segment["end"]), width)):
+            out[i] = float(segment["mean"])
+    return out
+
+
 SIMULATED: dict[str, dict[str, Any]] = {
     "kalman_filter": {
         "over": "observations",
-        "lines": ["filtered_means"],
-        "beneath": ["kalman_gains"],
         "knobs": [
             {"name": "process_variance", "scale": "spread", "low": 0.0001, "high": 0.2,
              "value": 0.004,
@@ -57,24 +96,109 @@ SIMULATED: dict[str, dict[str, Any]] = {
              "value": 2.0,
              "says": "how much of the movement is noise in the measurement"},
         ],
-        "surface": ("process_variance", "measurement_variance"),
+        "frame": lambda series, labels, said, width: {
+            "main": _line(labels, width, ("observed", series),
+                          ("filtered", said.get("filtered_means") or [])),
+            # The gain is the filter's confidence, and it is a different
+            # quantity in different units -- on the same axes as a PE it would
+            # be a flat line at the bottom.
+            "beneath": _line(labels, width, ("kalman gain", said.get("kalman_gains") or [])),
+            "beneath_says": "how much of each new number it believed",
+        },
     },
     "theil_sen_fit": {
         "over": "y",
-        "lines": [],
-        "beneath": [],
-        "knobs": [],
         "needs_x": True,
+        "knobs": [],
+        "frame": lambda series, labels, said, width: {
+            "main": _line(labels, width, ("observed", series),
+                          ("fit", [said["intercept"] + said["slope"] * i
+                                   for i in range(len(series))])),
+            "beneath": None,
+            "beneath_says": "",
+        },
     },
     "fft_lowpass": {
         "over": "samples",
-        "lines": ["filtered_samples"],
-        "beneath": [],
+        "fixed": {"sample_rate_hz": 1.0},
         "knobs": [
             {"name": "cutoff_hz", "scale": "plain", "low": 0.001, "high": 0.5, "value": 0.05,
              "says": "frequencies above this are removed"},
         ],
-        "fixed": {"sample_rate_hz": 1.0},
+        "frame": lambda series, labels, said, width: {
+            "main": _line(labels, width, ("observed", series),
+                          ("filtered", said.get("filtered_samples") or [])),
+            "beneath": None,
+            "beneath_says": "",
+        },
+    },
+    "detect_mean_shifts": {
+        "over": "values",
+        "limit": 1024,                      # the algorithm's own ceiling
+        "knobs": [
+            {"name": "penalty", "scale": "spread", "low": 0.2, "high": 40.0, "value": 6.0,
+             "says": "how much evidence a new step has to be worth"},
+            {"name": "min_segment_length", "scale": "plain", "low": 2, "high": 60,
+             "value": 10, "whole": True,
+             "says": "the shortest run that may count as its own level"},
+        ],
+        "frame": lambda series, labels, said, width: {
+            "main": _line(labels, width, ("observed", series),
+                          ("level", _steps(said.get("segments") or [], width))),
+            "beneath": None,
+            "beneath_says": "",
+        },
+    },
+    "bootstrap_ci": {
+        "over": "values",
+        "limit": 4096,
+        "fixed": {"return_estimates": True},
+        "knobs": [
+            {"name": "confidence", "scale": "plain", "low": 0.5, "high": 0.999,
+             "value": 0.95, "says": "how sure the interval claims to be"},
+            {"name": "n_resamples", "scale": "plain", "low": 200, "high": 5000,
+             "value": 1000, "whole": True,
+             "says": "how many times the data is resampled"},
+        ],
+        # **A single number with an error bar is not a line.** The honest
+        # picture is the cloud of answers the resampling produced, with the
+        # interval read off its tails -- so the histogram IS the result, and
+        # the bar beneath states the three numbers the tool returned.
+        "frame": lambda series, labels, said, width: {
+            "main": {"kind": "histogram",
+                     "data": {"observations": [float(v) for v in
+                                               (said.get("bootstrap_estimates") or [])][:5000],
+                              "bins": 40}},
+            # **Against zero, an interval is three identical bars.** The three
+            # numbers differ in the second decimal of a PE near 27, so a bar
+            # chart from zero says nothing; what a reader wants is how far
+            # each end sits FROM the estimate, which is the width of the
+            # doubt and is drawn at its own size.
+            "beneath": {"kind": "bar", "labels": ["lower", "upper"],
+                        "series": [{"name": f"distance from the {said['statistic']}",
+                                    "values": [said["lower"] - said["estimate"],
+                                               said["upper"] - said["estimate"]]}]},
+            "beneath_says": "how far each end of the interval sits from the estimate",
+        },
+    },
+    "mmd_rbf": {
+        # Two samples, and this page has one series -- so the split is STATED:
+        # the first half against the second half, which is the question "has
+        # this behaved differently lately" and nothing more.
+        "over": "reference",
+        "halves": True,
+        "knobs": [
+            {"name": "bandwidth", "scale": "spread", "low": 0.05, "high": 4.0, "value": 1.0,
+             "says": "how close two values count as similar"},
+        ],
+        "frame": lambda series, labels, said, width: {
+            "main": {"kind": "histogram",
+                     "data": {"observations": [float(v) for v in series][:5000], "bins": 40}},
+            "beneath": {"kind": "bar", "labels": ["mmd²", "bandwidth"],
+                        "series": [{"name": "stated",
+                                    "values": [said["mmd_squared"], said["bandwidth"]]}]},  # noqa: E501
+            "beneath_says": "0 means the two halves are indistinguishable",
+        },
     },
 }
 
@@ -100,12 +224,23 @@ def arguments(tool: str, series: list[float], knobs: dict[str, float],
     measured = scale_over if scale_over is not None else series
     spread = max(variance(measured), 1e-12) if measured else 1.0
     out: dict[str, Any] = dict(plan.get("fixed") or {})
-    out[plan["over"]] = series
+    # An algorithm with its own ceiling is given the LAST n observations, not
+    # the first: the recent end is the one a reader is asking about.
+    limit = plan.get("limit")
+    held = series[-int(limit):] if limit and len(series) > int(limit) else series
+    if plan.get("halves"):
+        # The split is stated, not guessed: first half against second half.
+        half = len(held) // 2
+        out[plan["over"]] = [[v] for v in held[:half]]
+        out["current"] = [[v] for v in held[half:]]
+    else:
+        out[plan["over"]] = held
     if plan.get("needs_x"):
-        out["x"] = [float(i) for i in range(len(series))]
+        out["x"] = [float(i) for i in range(len(held))]
     for knob in plan["knobs"]:
         turned = float(knobs.get(knob["name"], knob["value"]))
-        out[knob["name"]] = turned * spread if knob["scale"] == "spread" else turned
+        scaled = turned * spread if knob["scale"] == "spread" else turned
+        out[knob["name"]] = int(round(scaled)) if knob.get("whole") else scaled
     if tool == "kalman_filter" and series:
         out.setdefault("initial_mean", series[0])
         out.setdefault("initial_variance", spread)
@@ -113,13 +248,17 @@ def arguments(tool: str, series: list[float], knobs: dict[str, float],
 
 
 def _call(tool: str) -> Callable[..., Any]:
-    from . import decomposition, discrepancy, kalman, regression, signal
+    """The shipped function itself. Nothing wraps, clips or rounds on the way."""
+    from . import (bootstrap, change_points, decomposition, discrepancy, kalman,
+                   regression, signal)
     where = {
         "kalman_filter": kalman.kalman_filter,
         "theil_sen_fit": regression.theil_sen_fit,
         "fft_lowpass": signal.fft_lowpass,
         "pca_project": decomposition.pca_project,
         "mmd_rbf": discrepancy.mmd_rbf,
+        "detect_mean_shifts": change_points.detect_mean_shifts,
+        "bootstrap_ci": bootstrap.bootstrap_ci,
     }
     if tool not in where:
         raise KeyError(f"no shipped function called {tool!r}")
@@ -135,3 +274,13 @@ def run(tool: str, series: list[float], knobs: dict[str, float],
     said = answer if isinstance(answer, dict) else answer.model_dump()
     return {"arguments": {k: v for k, v in args.items() if not isinstance(v, list)},
             "answer": said}
+
+
+def framed(tool: str, series: list[float], labels: list[str],
+           said: dict[str, Any], width: int) -> dict[str, Any]:
+    """How this answer is drawn, in Vela's own shape.
+
+    Declared per tool beside the algorithm it belongs to, so adding a tool
+    means stating what its answer looks like -- not teaching a chart to guess.
+    """
+    return SIMULATED[tool]["frame"](series, labels, said, width)

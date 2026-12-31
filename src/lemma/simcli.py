@@ -48,6 +48,7 @@ def _drawing(base_url: str, allow: list[str] | None = None,
     byte-identical to the one Vela or Vista would show.
     """
     try:
+        from vela.chart_data import load_chart_data
         from vela.state import Series, Store
         from vela.web import create_app as vela_app
     except ImportError:
@@ -58,44 +59,55 @@ def _drawing(base_url: str, allow: list[str] | None = None,
     # has to name every address the chart is reached at, including whatever
     # name a reader's own machine uses when this page is served over a tailnet.
     dashboard = store.create_dashboard("lemma · the simulator")["dashboard_id"]
-    charts = {
-        ANSWER: store.create_chart(dashboard, "the answer, over the series", "line")["chart_id"],
-        BENEATH: store.create_chart(dashboard, "what it says about its own working",
-                                    "line")["chart_id"],
-    }
     token = store._viewing[dashboard]                 # the viewer's own handle
-    embeds = {name: f"{base_url}/v/{token}/c/{chart}" for name, chart in charts.items()}
+    charts: dict[str, str] = {}
+
+    def chart_for(tool: str, slot: str, kind: str) -> str:
+        """One chart per tool and slot, made the first time it is drawn.
+
+        **A chart's kind is fixed when it is made**, and the answers do not all
+        have one shape: an interval is a bar, a bootstrap is a histogram of its
+        own resamples, a filter is a line. Making them up front would mean
+        deciding every tool's picture before anyone asked for it.
+        """
+        key = f"{tool}:{slot}:{kind}"
+        if key not in charts:
+            charts[key] = store.create_chart(
+                dashboard, f"{tool} · {slot}", kind)["chart_id"]
+        return charts[key]
 
     def draw(tool: str, labels: list[str], series: list[float],
-             answer: dict[str, Any], width: int | None = None) -> int:
-        """One frame, drawn in a frame of reference that does not move.
+             answer: dict[str, Any], width: int | None = None) -> dict[str, Any]:
+        """One frame, in a frame of reference that does not move.
 
-        A partial answer is padded with `null`, never with its own last value:
-        a hole is honest and a flat tail is a claim the algorithm never made.
         Vela holds the x labels and the observed line still, so a reader sees
         one line advancing rather than the whole picture redrawn.
         """
-        from .sim import SIMULATED
-        plan = SIMULATED[tool]
+        from .sim import framed
         wide = width or len(series)
         marks = (list(labels) or [str(i) for i in range(len(series))])[:wide]
         marks += [str(i) for i in range(len(marks), wide)]
+        plan = framed(tool, series, marks, answer, wide)
 
-        def across(values: list[Any]) -> list[Any]:
-            got = [float(v) for v in values][:wide]
-            return got + [None] * (wide - len(got))
-
-        lines = [Series(name="observed", values=across(series))]
-        for key in plan["lines"]:
-            lines.append(Series(name=key, values=across(answer.get(key) or [])))
-        revision = store.update_chart(dashboard, charts[ANSWER], labels=marks,
-                                      series=lines)["revision"]
-        beneath = [Series(name=key, values=across(answer.get(key) or []))
-                   for key in plan.get("beneath", [])]
-        if beneath:
-            revision = store.update_chart(dashboard, charts[BENEATH], labels=marks,
-                                          series=beneath)["revision"]
-        return revision
+        embeds: dict[str, str] = {}
+        revision = 0
+        for slot in ("main", "beneath"):
+            spec = plan.get(slot)
+            if not spec:
+                continue
+            chart = chart_for(tool, slot, spec["kind"])
+            revision = store.update_chart(
+                dashboard, chart,
+                labels=spec.get("labels") or [],
+                series=[Series.model_validate(s) for s in (spec.get("series") or [])],
+                # A typed chart takes its OWN model, not a bare mapping: Vela
+                # validates the shape before it draws, which is where a wrong
+                # histogram is caught instead of on screen.
+                data=(load_chart_data(spec["kind"], spec["data"])
+                      if spec.get("data") else None))["revision"]
+            embeds[slot] = f"{base_url}/v/{token}/c/{chart}"
+        return {"revision": revision, "embeds": embeds,
+                "beneath_says": plan.get("beneath_says") or ""}
 
     allowed = ["127.0.0.1", "localhost", "testserver", *(allow or [])]
     # **A port is an origin.** This page and its charts are served on two
@@ -111,7 +123,7 @@ def _drawing(base_url: str, allow: list[str] | None = None,
     ancestors = ["'self'", "http://127.0.0.1:*", "http://localhost:*"]
     ancestors += [url.rstrip("/") for url in (framed_by or [])]
     return (vela_app(store, allowed_hosts=allowed, embed_frame_ancestors=ancestors),
-            embeds, draw)
+            {}, draw)
 
 
 def main(argv: list[str] | None = None) -> int:

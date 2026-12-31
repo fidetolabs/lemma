@@ -75,6 +75,17 @@ async function shot(n) {
   });
   state.spread = answer.spread;
   drawKnobs();
+  // **The frames follow the answer.** A tool's chart is made the first time it
+  // is drawn, because its kind follows the shape of what the algorithm
+  // returned; the page re-points rather than assuming one chart fits all.
+  for (const [slot, url] of Object.entries(answer.embeds || {})) {
+    const frame = document.getElementById(slot === 'main' ? 'chart' : 'beneath');
+    if (frame && frame.getAttribute('src') !== url) frame.setAttribute('src', url);
+  }
+  const under = document.getElementById('beneath-wrap');
+  const has = Boolean((answer.embeds || {}).beneath);
+  if (under) under.classList.toggle('hidden', !has);
+  if (has) document.getElementById('beneath-h').textContent = answer.beneath_says || 'underneath';
   return answer;
 }
 
@@ -174,6 +185,10 @@ async function start() {
   state.tools = tools.tools;
   const picker = document.getElementById('tool');
   picker.replaceChildren(...state.tools.map((t) => el('option', { value: t.name }, t.name)));
+  // Listed, not hidden, and each with the reason it cannot be drawn here.
+  document.getElementById('refused').replaceChildren(...(tools.not_simulated || [])
+    .map((t) => el('div', { class: 'refused' },
+      el('b', {}, t.name), ' — ', t.why)));
   // `?tool=` is how another page sends a reader straight to one algorithm --
   // Vista links to the simulator FOR a tool, not to the simulator in general.
   const asked = new URLSearchParams(location.search).get('tool');
@@ -183,8 +198,6 @@ async function start() {
     state.knobs = Object.fromEntries((state.tool.knobs || []).map((k) => [k.name, k.value]));
     document.getElementById('doc').textContent = state.tool.description
       || 'its server stated no description';
-    document.getElementById('beneath-h').textContent = (state.tool.draws || [])
-      .slice(1).join(', ') || 'underneath';
     drawKnobs();
     if (state.series.length) settle();
   };
@@ -192,10 +205,6 @@ async function start() {
   pick();
 
   const charts = await ask('/api/charts');
-  for (const [name, path] of Object.entries(charts.embeds || {})) {
-    const frame = document.getElementById(name === 'answer' ? 'chart' : 'beneath');
-    if (frame) frame.src = path;
-  }
   if (!charts.drawing) {
     say('said-run', 'vela is not installed here, so nothing is being drawn', true);
   }

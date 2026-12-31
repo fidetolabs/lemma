@@ -34,8 +34,9 @@
         </div>
 
         <div class="door-b" data-door="stored">
-          <label>table <input id="table" value="metrics.pe" spellcheck="false"></label>
-          <label>subject <input id="subject" value="0000320193" spellcheck="false"></label>
+          <label>what <select id="table"></select></label>
+          <p class="why" id="metric-says"></p>
+          <label>whose <select id="subject"></select></label>
           <button class="btn" id="load-stored">load</button>
         </div>
         <div class="door-b hidden" data-door="pasted">
@@ -48,6 +49,7 @@
           <button class="btn" id="load-fetched">fetch</button>
         </div>
         <p class="said" id="said-data">nothing loaded yet</p>
+        <p class="fit" id="said-fit"></p>
       </div>
     </div>
 

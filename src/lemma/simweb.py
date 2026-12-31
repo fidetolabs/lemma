@@ -15,7 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
 
-from .sim import SIMULATED, run, variance
+from .sim import SIMULATED, needs, run, variance
 
 STATIC = Path(__file__).parent / "static"
 MAX_POINTS = 500          # Vela caps a series here; asking for more draws less
@@ -77,6 +77,7 @@ def create_app(*, project: str | None = None, vela: Any = None,
             tool = said.get(name)
             out.append({
                 "name": name,
+                "needs": needs(name),
                 "knob_scale": {k["name"]: k["scale"] for k in plan["knobs"]},
                 # The server's own sentence and schema. The page writes no
                 # description of its own; an undocumented tool simply has none.
@@ -90,6 +91,45 @@ def create_app(*, project: str | None = None, vela: Any = None,
         return JSONResponse({"tools": out, "not_simulated": [
             {"name": name, "why": NOT_SIMULATED.get(name, "no stated way to draw it yet")}
             for name in sorted(set(said) - set(SIMULATED))]})
+
+    async def catalogue(_: Request) -> Response:
+        """What there is to choose from, in the names a person reads.
+
+        **A CIK is not a name.** `0000038628` identifies a filer to the SEC and
+        to nobody else, and a page that asks a reader to type one has handed
+        them the machine's job. Qanat already knows the ticker and the
+        company's own name, and which metrics exist with what each one means --
+        so the choice becomes two lists instead of two text boxes.
+        """
+        if not project:
+            return JSONResponse({"metrics": [], "companies": [],
+                                 "why": "started without a project"})
+        try:
+            from qanat.metrics import listing
+            from qanat.project import load
+            from qanat.reading import list_companies
+            from qanat.store import Store
+            held, root = load(Path(project).expanduser())
+            store = Store(held.store_url(root))
+            metrics = [
+                {"id": m["id"], "table": m["table"], "unit": m.get("unit") or "",
+                 "says": m.get("description") or "",
+                 # A cross-sectional metric compares companies on a date; it is
+                 # still one series per company, which is what the page reads.
+                 "across": bool(m.get("cross_sectional"))}
+                # The project alone, with no store: `listing` reads the run
+                # log when it is handed one, and that log takes a single
+                # writer -- so a live Qanat server would make this page
+                # unreadable for the sake of a column it does not show.
+                for m in listing(held)]
+            companies = [
+                {"cik": c["cik"], "ticker": c.get("ticker") or "",
+                 "name": c.get("name") or "", "filings": c.get("filings")}
+                for c in list_companies(store, held)["companies"]]
+        except Exception as exc:                        # noqa: BLE001
+            return JSONResponse({"metrics": [], "companies": [],
+                                 "why": f"{type(exc).__name__}: {exc}"})
+        return JSONResponse({"metrics": metrics, "companies": companies, "why": ""})
 
     async def series(request: Request) -> Response:
         """Door 1: by address, from a Qanat project."""
@@ -199,6 +239,7 @@ def create_app(*, project: str | None = None, vela: Any = None,
         Route("/static/{asset}", _asset),
         Route("/api/tools", tools),
         Route("/api/series", series),
+        Route("/api/catalogue", catalogue),
         Route("/api/fetch", fetched),
         Route("/api/run", simulate, methods=["POST"]),
         Route("/api/charts", charts),

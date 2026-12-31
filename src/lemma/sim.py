@@ -203,6 +203,29 @@ SIMULATED: dict[str, dict[str, Any]] = {
 }
 
 
+def needs(tool: str) -> dict[str, Any]:
+    """What this algorithm will accept, in the algorithm's OWN numbers.
+
+    Read off the module constants the maths itself checks against, never a
+    rule of thumb written here: a page that invented its own "at least 30
+    points" would be giving advice the tool never agreed to.
+    """
+    from . import bootstrap, change_points, kalman, regression, signal
+    ceiling = {
+        "kalman_filter": (1, kalman.MAX_OBSERVATIONS),
+        "fft_lowpass": (2, signal.MAX_SAMPLES),
+        "theil_sen_fit": (2, regression.MAX_SAMPLES),
+        "detect_mean_shifts": (1, change_points.MAX_SAMPLES),
+        "bootstrap_ci": (2, bootstrap.MAX_SAMPLES),
+        "mmd_rbf": (4, 2048),                 # two halves, each a real sample
+    }
+    low, high = ceiling[tool]
+    plan = SIMULATED[tool]
+    return {"least": low, "most": high,
+            "trims": bool(plan.get("limit")),
+            "halves": bool(plan.get("halves"))}
+
+
 def variance(values: list[float]) -> float:
     mean = sum(values) / len(values)
     return sum((v - mean) ** 2 for v in values) / len(values)

@@ -39,6 +39,13 @@ label{display:block;font-size:11px;color:var(--fg-faint);margin-bottom:7px}
 .said.bad{color:var(--red)}
 .run{display:flex;align-items:center;gap:9px}
 .run .said{margin:0}
+/* Whether what is loaded is something this algorithm will take -- answered
+   from the algorithm's own limits, before a reader presses anything. */
+.fit{font-family:var(--mono);font-size:11px;margin:6px 0 0;color:var(--key)}
+.fit.bad{color:var(--red)}
+.fit.warn{color:var(--gold)}
+.why{color:var(--fg-faint);font-size:11px;margin:-3px 0 9px}
+
 /* The tools that cannot be drawn here, with the reason each one gives. */
 .refused{color:var(--fg-faint);font-size:11px;margin-top:8px;padding-left:9px;
   border-left:1px solid var(--line-2)}

@@ -23,7 +23,7 @@ const el = (tag, attrs = {}, ...kids) => {
 
 const state = {
   tools: [], tool: null, series: [], labels: [], from: null, provenance: false,
-  knobs: {}, running: null, spread: null, turning: null,
+  knobs: {}, running: null, spread: null, turning: null, dates: '',
 };
 
 const say = (id, text, bad = false) => {
@@ -170,14 +170,56 @@ function drawKnobs() {
 function loaded(answer) {
   state.series = answer.values;
   state.labels = answer.labels || [];
+  state.dates = (answer.labels || []).length
+    ? `${answer.labels[0]} → ${answer.labels[answer.labels.length - 1]}` : '';
   state.from = answer.from;
   state.provenance = Boolean(answer.provenance);
   state.spread = null;
-  const where = Object.entries(answer.from || {}).map(([k, v]) => `${k}=${v}`).join(' · ');
+  // Say it back in the words the reader chose it by. `table=metrics.pe ·
+  // subject=0000320193` is the machine's receipt, and it was the machine's
+  // handles that made this page hard to use in the first place.
+  const picked = document.getElementById('table').selectedOptions[0];
+  const who = document.getElementById('subject').selectedOptions[0];
+  const where = (answer.from || {}).table && picked && who
+    ? `${who.textContent} · ${picked.textContent}`
+      + (picked.dataset.unit ? ` (${picked.dataset.unit})` : '')
+    : Object.entries(answer.from || {}).map(([k, v]) => `${k}=${v}`).join(' · ');
   say('said-data', `${answer.values.length} numbers · ${where}`
     + (state.provenance ? '' : ' · no provenance: nothing states where these came from'));
   drawKnobs();
+  fits();
   settle();
+}
+
+/** Whether this algorithm will take what is loaded -- answered BEFORE anything
+ *  is pressed, in the algorithm's own numbers.
+ *
+ *  Every limit here was read off the constant the maths itself checks against.
+ *  A page that invented its own "at least 30 points" would be handing out
+ *  advice no tool ever agreed to.
+ */
+function fits() {
+  const node = document.getElementById('said-fit');
+  node.classList.remove('bad', 'warn');
+  if (!state.tool || !state.series.length) { node.textContent = ''; return; }
+  const need = state.tool.needs || {};
+  const n = state.series.length;
+  if (n < need.least) {
+    node.classList.add('bad');
+    node.textContent = `${n} points — ${state.tool.name} needs at least ${need.least}`;
+    return;
+  }
+  if (n > need.most) {
+    node.classList.add('warn');
+    node.textContent = `${n} points — ${state.tool.name} takes ${need.most}, `
+      + `so the most recent ${need.most} are used`;
+    return;
+  }
+  if (state.dates) node.textContent = '';
+  node.textContent = need.halves
+    ? `${n} points, ${state.dates} — split in half: the first ${Math.floor(n / 2)} against the rest`
+    : `${n} points, ${state.dates} — within what ${state.tool.name} takes `
+      + `(${need.least}–${need.most})`;
 }
 
 async function start() {
@@ -199,6 +241,7 @@ async function start() {
     document.getElementById('doc').textContent = state.tool.description
       || 'its server stated no description';
     drawKnobs();
+    fits();
     if (state.series.length) settle();
   };
   picker.addEventListener('change', pick);
@@ -221,10 +264,35 @@ async function start() {
     });
   }
 
+  // **Two lists, not two text boxes.** A CIK identifies a filer to the SEC and
+  // to nobody else, and a table name is the machine's handle for a metric;
+  // asking a reader to type either is handing them the machine's job. Qanat
+  // knows the company's own name and what each metric means, so it is asked.
+  const catalogue = await ask('/api/catalogue');
+  const metrics = document.getElementById('table');
+  const whose = document.getElementById('subject');
+  metrics.replaceChildren(...catalogue.metrics.map((m) =>
+    el('option', { value: m.table, 'data-says': m.says || '', 'data-unit': m.unit || '' },
+      m.id)));
+  whose.replaceChildren(...catalogue.companies.map((c) =>
+    // The ticker is what a reader recognises; the company's own name settles
+    // which one it is; the CIK rides along as the value nobody has to read.
+    el('option', { value: c.cik }, c.ticker ? `${c.ticker} — ${c.name}` : c.name)));
+  const describe = () => {
+    const picked = metrics.selectedOptions[0];
+    const unit = picked && picked.dataset.unit;
+    document.getElementById('metric-says').textContent = picked
+      ? [picked.dataset.says, unit && `measured in ${unit}`].filter(Boolean).join(' · ')
+      : '';
+  };
+  metrics.addEventListener('change', describe);
+  describe();
+  if (catalogue.why) say('said-data', catalogue.why, true);
+
   document.getElementById('load-stored').addEventListener('click', async () => {
     try {
-      loaded(await ask(`/api/series?table=${encodeURIComponent(document.getElementById('table').value)}`
-        + `&subject=${encodeURIComponent(document.getElementById('subject').value)}`));
+      loaded(await ask(`/api/series?table=${encodeURIComponent(metrics.value)}`
+        + `&subject=${encodeURIComponent(whose.value)}`));
     } catch (err) { say('said-data', String(err.message || err), true); }
   });
   document.getElementById('load-pasted').addEventListener('click', () => {
